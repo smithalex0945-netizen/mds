@@ -29,14 +29,21 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-soft">
-      <div className="flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent font-bold text-white">M</div>
-        <div>
-          <h1 className="text-xl font-bold text-slate-950">MDS Owner Dashboard</h1>
-          <p className="text-sm text-slate-500">Sign in with your MDS account</p>
+    <div className="mx-auto grid max-w-4xl overflow-hidden rounded-2xl border border-line bg-white shadow-lift lg:grid-cols-[1fr_1.1fr]">
+      <section className="bg-ink p-7 text-white">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent text-xl font-extrabold">M</div>
+        <h1 className="mt-6 text-3xl font-extrabold tracking-tight">Driving-school operations, verified.</h1>
+        <p className="mt-3 text-sm leading-6 text-slate-300">Live lessons, GPS trust scores, branch schedules and review queues in one owner dashboard.</p>
+        <div className="mt-6 space-y-2 text-sm text-slate-200">
+          <p>Lesson proof with student check-in</p>
+          <p>Branch-scoped access and audit logs</p>
+          <p>Reports for instructors and students</p>
         </div>
-      </div>
+      </section>
+      <section className="p-6 sm:p-8">
+        <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent">Owner dashboard</p>
+        <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-ink">Sign in</h2>
+        <p className="mt-1 text-sm text-muted">Use your MDS account to continue.</p>
       <form onSubmit={onSubmit} className="mt-6 space-y-4">
         {error ? <ErrorBox message={error} /> : null}
         <Field label="Email">
@@ -59,6 +66,7 @@ export default function LoginPage() {
           Local demo: run the API with <code>SEED_DEMO_USERS=true</code> and use a demo account from the API seed.
         </p>
       </form>
+      </section>
     </div>
   );
 }

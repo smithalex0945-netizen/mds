@@ -1,6 +1,6 @@
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { AuthUser, EnrichedLesson } from "../api/types";
-import { AppButton, ErrorBanner, Eyebrow, InfoBanner, Subtitle, Title, uiStyles } from "../components/ui";
+import { AppButton, ErrorBanner, Eyebrow, InfoBanner, Metric, SectionTitle, StatusPill, Subtitle, Title, uiStyles } from "../components/ui";
 import { formatDateTime, formatKm, formatTime, isSameLocalDay } from "../lib/format";
 
 interface Props {
@@ -42,8 +42,8 @@ function LessonCard({ lesson, onSelect }: { lesson: EnrichedLesson; onSelect: (l
         {formatDateTime(lesson.startsAt)} – {formatTime(lesson.endsAt)} · Planned {formatKm(lesson.plannedKm)}
       </Text>
       <View style={styles.cardFooter}>
-        <Text style={[styles.status, lesson.status === "IN_PROGRESS" && styles.statusActive]}>{statusLabel(lesson)}</Text>
-        {actionable ? <Text style={styles.action}>{lesson.status === "IN_PROGRESS" ? "Resume lesson" : "Open lesson"}</Text> : null}
+        <StatusPill label={statusLabel(lesson)} tone={lesson.status === "IN_PROGRESS" ? "green" : lesson.status === "SCHEDULED" ? "blue" : "slate"} />
+        {actionable ? <Text style={styles.action}>{lesson.status === "IN_PROGRESS" ? "Resume lesson →" : "Open lesson →"}</Text> : null}
       </View>
     </Pressable>
   );
@@ -77,6 +77,12 @@ export function TodayLessonsScreen(props: Props) {
       <Subtitle>
         {props.user.name ?? props.user.email} · Start a lesson only after student check-in. GPS runs only while the lesson is active.
       </Subtitle>
+      <View style={styles.summaryGrid}>
+        <Metric label="Today" value={String(today.length)} detail="Scheduled or active" />
+        <Metric label="Upcoming" value={String(upcoming.length)} detail="Next 7 days" />
+        <Metric label="Sync" value={props.pendingSyncCount === 0 ? "Clear" : `${props.pendingSyncCount} queued`} detail={props.offlineRestore ? "Offline restore active" : "API reachable state"} />
+        <Metric label="Next" value={today[0] ? formatTime(today[0].startsAt) : "—"} detail={today[0]?.studentName ?? "No lesson today"} />
+      </View>
 
       {props.offlineRestore ? <InfoBanner message="You are offline. Cached sign-in is active; lesson data will refresh when the API is reachable." /> : null}
       {props.pendingSyncCount > 0 ? (
@@ -86,20 +92,20 @@ export function TodayLessonsScreen(props: Props) {
 
       {activeElsewhere.length > 0 ? (
         <>
-          <Text style={styles.sectionTitle}>Active lesson</Text>
+          <SectionTitle>Active lesson</SectionTitle>
           {activeElsewhere.map((lesson) => (
             <LessonCard key={lesson.id} lesson={lesson} onSelect={props.onSelect} />
           ))}
         </>
       ) : null}
 
-      <Text style={styles.sectionTitle}>Today</Text>
+      <SectionTitle>Today</SectionTitle>
       {today.length === 0 ? <Text style={styles.empty}>No scheduled lessons for today.</Text> : null}
       {today.map((lesson) => (
         <LessonCard key={lesson.id} lesson={lesson} onSelect={props.onSelect} />
       ))}
 
-      <Text style={styles.sectionTitle}>Upcoming</Text>
+      <SectionTitle>Upcoming</SectionTitle>
       {upcoming.length === 0 ? <Text style={styles.empty}>No upcoming lessons in the next 7 days.</Text> : null}
       {upcoming.map((lesson) => (
         <LessonCard key={lesson.id} lesson={lesson} onSelect={props.onSelect} />
@@ -112,13 +118,14 @@ const styles = StyleSheet.create({
   headerText: { flex: 1 },
   sectionTitle: { marginTop: 24, marginBottom: 10, fontSize: 18, fontWeight: "800", color: "#0f172a" },
   empty: { color: "#64748b", lineHeight: 20 },
-  card: { backgroundColor: "white", borderRadius: 20, padding: 18, marginBottom: 12, borderWidth: 1, borderColor: "#e2e8f0" },
+  summaryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 18 },
+  card: { backgroundColor: "white", borderRadius: 16, padding: 18, marginBottom: 12, borderWidth: 1, borderColor: "#dbe4ee" },
   cardDisabled: { opacity: 0.65 },
   student: { flex: 1, fontSize: 18, fontWeight: "800", color: "#0f172a" },
-  time: { fontWeight: "800", color: "#2563eb" },
+  time: { fontWeight: "800", color: "#0a5f67", backgroundColor: "#e6f4f5", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, overflow: "hidden" },
   meta: { marginTop: 6, color: "#475569", lineHeight: 20 },
   cardFooter: { marginTop: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   status: { color: "#475569", fontWeight: "700", textTransform: "capitalize" },
   statusActive: { color: "#16a34a" },
-  action: { color: "#2563eb", fontWeight: "800" },
+  action: { color: "#0a5f67", fontWeight: "800" },
 });

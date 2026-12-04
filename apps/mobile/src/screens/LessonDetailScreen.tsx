@@ -56,6 +56,7 @@ export function LessonDetailScreen({ lesson, starting, error, permissionMessage,
         <Text style={uiStyles.muted}>Ask the student for the lesson check-in code, then enter it here. The API verifies the code before tracking starts.</Text>
         <Field
           label="Student check-in code"
+          style={styles.codeField}
           value={checkInCode}
           onChangeText={setCheckInCode}
           keyboardType="number-pad"
@@ -93,5 +94,6 @@ export function LessonDetailScreen({ lesson, starting, error, permissionMessage,
 
 const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 20 },
-  cardTitle: { fontSize: 18, fontWeight: "800", color: "#0f172a", marginBottom: 8 },
+  cardTitle: { fontSize: 18, fontWeight: "800", color: "#0b1f3a", marginBottom: 8 },
+  codeField: { fontSize: 24, fontWeight: "800", letterSpacing: 4, textAlign: "center", minHeight: 64 },
 });

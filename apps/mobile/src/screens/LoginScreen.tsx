@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { errorMessage } from "../api/client";
 import { AppButton, Card, ErrorBanner, Eyebrow, Field, Subtitle, Title, uiStyles } from "../components/ui";
 
@@ -31,7 +31,13 @@ export function LoginScreen({ onLogin }: Props) {
 
   return (
     <ScrollView style={uiStyles.screen} contentContainerStyle={uiStyles.content} keyboardShouldPersistTaps="handled">
-      <Eyebrow>MDS Instructor</Eyebrow>
+      <View style={styles.brand}>
+        <Text style={styles.logo}>M</Text>
+        <View>
+          <Eyebrow>MDS Instructor</Eyebrow>
+          <Text style={styles.brandTitle}>Lesson proof, without the paperwork.</Text>
+        </View>
+      </View>
       <Title>Sign in</Title>
       <Subtitle>Use your instructor account. GPS tracking starts only after a lesson is started with student check-in.</Subtitle>
 
@@ -65,6 +71,9 @@ export function LoginScreen({ onLogin }: Props) {
 }
 
 const styles = StyleSheet.create({
-  cardTitle: { fontSize: 19, fontWeight: "800", color: "#0f172a" },
+  brand: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#0b1f3a", borderRadius: 18, padding: 18, marginBottom: 20 },
+  logo: { width: 48, height: 48, borderRadius: 12, backgroundColor: "#0e7c86", color: "white", fontSize: 24, fontWeight: "800", textAlign: "center", lineHeight: 48, overflow: "hidden" },
+  brandTitle: { marginTop: 4, color: "white", fontSize: 17, fontWeight: "800", lineHeight: 22 },
+  cardTitle: { fontSize: 19, fontWeight: "800", color: "#0b1f3a" },
   note: { marginTop: 16, color: "#64748b", lineHeight: 20 },
 });
