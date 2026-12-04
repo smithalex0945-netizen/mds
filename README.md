@@ -139,6 +139,8 @@ Endpoints:
 
 **Stage 3** persists lessons, sessions, and GPS points through the repository layer (Prisma/PostGIS schema extended with lesson check-in codes and session summary fields; in-memory implementation used by tests). GPS summaries use the shared processor: accuracy filtering, impossible-speed rejection, stationary-drift suppression, haversine distance, and a trust score with exception flags (`MOCK_LOCATION`, `GPS_GAP`, `SHORT_LESSON`, `ODOMETER_MISMATCH`, missing check-in/confirmation, and more). Prisma live-database behaviour remains unverified until migrations run against a real Postgres/PostGIS instance.
 
+**Stage 4** integrates the Next.js owner dashboard against the Stage 2/3 APIs. The dashboard remains an API client only (no API logic in Next.js): login with access-token refresh and logout, protected role-aware routes, a branch selector, an overview with live lessons (polled from `GET /api/lesson-sessions/live`), today's schedule, and sessions needing review; management pages for branches, instructors, students, vehicles, and courses/enrolments; a lessons schedule with conflict errors surfaced from the API; a lesson detail view with session distance, duration, trust score, exceptions, skills, and confirm/dispute actions; and reports computed client-side from lesson/session lists until the API grows aggregate endpoints. Set `NEXT_PUBLIC_API_BASE_URL` (see `apps/web/.env.example`) to the Fastify API base URL.
+
 ## Pilot gates
 
 Before expanding beyond a one-branch pilot:
@@ -153,8 +155,7 @@ Before expanding beyond a one-branch pilot:
 
 ## Next engineering steps
 
-1. Stage 4: owner dashboard integration against the Stage 2/3 APIs.
-2. Stage 5: instructor mobile integration (lesson flow, GPS upload sync, SQLite offline queue).
-3. Add Prisma migrations and run the API against a real Postgres/PostGIS database.
-4. Integrate MapLibre for live routes and replay.
-5. Test background GPS on actual pilot instructor phones.
+1. Stage 5: instructor mobile integration (lesson flow, GPS upload sync, SQLite offline queue).
+2. Add Prisma migrations and run the API against a real Postgres/PostGIS database.
+3. Integrate MapLibre for live routes and replay.
+4. Test background GPS on actual pilot instructor phones.
