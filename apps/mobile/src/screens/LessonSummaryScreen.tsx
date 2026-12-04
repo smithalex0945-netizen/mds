@@ -1,6 +1,6 @@
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { CompletedLessonSummary } from "../api/types";
-import { AppButton, Card, ErrorBanner, Eyebrow, InfoBanner, Metric, Subtitle, Title, uiStyles } from "../components/ui";
+import { AppButton, Card, ErrorBanner, Eyebrow, HeroMetric, InfoBanner, Metric, StatusPill, Subtitle, Title, uiStyles } from "../components/ui";
 import { exceptionLabel, formatDurationMinutes, formatKm } from "../lib/format";
 
 interface Props {
@@ -34,11 +34,16 @@ export function LessonSummaryScreen({ summary, pendingCount, retrying, error, on
       ) : null}
       <ErrorBanner message={error} />
 
+      <View style={styles.heroWrap}>
+        <HeroMetric label="Trust score" value={trustScore === null || trustScore === undefined ? "—" : `${trustScore}/100`} detail={summary.queued ? "Phone estimate until API confirms" : "API-calculated lesson evidence"} />
+      </View>
+      <View style={styles.statusRow}>
+        <StatusPill label={summary.queued ? "Queued on phone" : "Submitted"} tone={summary.queued ? "amber" : "green"} />
+        <StatusPill label={pendingCount === 0 ? "GPS uploaded" : `${pendingCount} GPS queued`} tone={pendingCount === 0 ? "green" : "amber"} />
+      </View>
       <View style={styles.grid}>
-        <Metric label="Distance" value={formatKm(distanceKm)} detail={summary.queued ? "Phone estimate until API confirms" : "API calculated"} />
+        <Metric label="Distance" value={formatKm(distanceKm)} detail={summary.queued ? "Phone estimate" : "API calculated"} />
         <Metric label="Duration" value={formatDurationMinutes(durationSeconds)} />
-        <Metric label="Trust score" value={trustScore === null || trustScore === undefined ? "—" : `${trustScore}/100`} />
-        <Metric label="Pending GPS" value={String(pendingCount)} detail={pendingCount === 0 ? "All points uploaded" : "Waiting to upload"} />
       </View>
 
       <View style={uiStyles.spacer} />
@@ -77,7 +82,9 @@ export function LessonSummaryScreen({ summary, pendingCount, retrying, error, on
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 22 },
+  heroWrap: { marginTop: 20 },
+  statusRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 12 },
   cardTitle: { fontSize: 18, fontWeight: "800", color: "#0f172a", marginBottom: 8 },
   detail: { marginTop: 10, color: "#334155", lineHeight: 20 },
   exception: { marginTop: 6, color: "#92400e", lineHeight: 20 },

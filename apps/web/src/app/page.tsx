@@ -14,15 +14,19 @@ import {
 } from "@/lib/api";
 import { useBranch } from "@/lib/auth";
 import {
+  Avatar,
   Badge,
   Card,
   Empty,
   ErrorBox,
   Loading,
   PageHeader,
+  StatCard,
+  TrustMeter,
   formatDuration,
   formatKm,
   formatTime,
+  linkClass,
   statusTone,
   todayRange,
   trustTone,
@@ -132,38 +136,35 @@ export default function OverviewPage() {
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              { label: "Live lessons", value: live.length, detail: "In progress now" },
-              { label: "Lessons today", value: lessons.length, detail: `${completedToday} completed` },
-              { label: "Students", value: students.length, detail: "At this branch" },
-              { label: "Needs review", value: review.length, detail: "Exceptions, disputes, unconfirmed" },
-            ].map((stat) => (
-              <div key={stat.label} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-soft">
-                <p className="text-sm text-slate-500">{stat.label}</p>
-                <p className="mt-2 text-3xl font-bold text-slate-950">{stat.value}</p>
-                <p className="mt-1 text-sm text-slate-500">{stat.detail}</p>
-              </div>
-            ))}
+            <StatCard label="Live lessons" value={live.length} detail="In progress now" tone="blue" />
+            <StatCard label="Lessons today" value={lessons.length} detail={`${completedToday} completed`} tone="green" />
+            <StatCard label="Students" value={students.length} detail="At this branch" />
+            <StatCard label="Needs review" value={review.length} detail="Exceptions, disputes, unconfirmed" tone={review.length > 0 ? "amber" : "green"} />
           </div>
 
           <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
-            <Card title="Live lessons">
+            <Card title="Live lessons" subtitle="GPS freshness, distance and trust update every 15 seconds">
               {live.length === 0 ? (
                 <Empty label="No lessons are live right now." />
               ) : (
                 <div className="grid gap-3">
                   {live.map((session) => (
-                    <article key={session.id} className="rounded-2xl border border-slate-200 p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="font-semibold text-slate-950">{studentName(session.studentId)}</h3>
-                        <div className="flex gap-2">
+                    <article key={session.id} className="rounded-xl border border-line bg-canvas p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <Avatar name={studentName(session.studentId)} />
+                          <div>
+                            <h3 className="text-sm font-bold text-ink">{studentName(session.studentId)}</h3>
+                            <p className="text-xs text-muted">{instructorName(session.instructorId)}</p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3">
                           <Badge tone={statusTone(session.status)}>{session.status.replaceAll("_", " ")}</Badge>
-                          <Badge tone={trustTone(session.trustScore)}>Trust {session.trustScore ?? "—"}</Badge>
+                          <TrustMeter score={session.trustScore} />
                         </div>
                       </div>
-                      <p className="mt-1 text-sm text-slate-600">
-                        {instructorName(session.instructorId)} · {vehicleLabel(session.vehicleId)} · {formatDuration(session.elapsedSeconds)} ·{" "}
-                        {formatKm(session.distanceKm)}
+                      <p className="mt-3 text-sm font-medium text-slate-700">
+                        {vehicleLabel(session.vehicleId)} · {formatDuration(session.elapsedSeconds)} elapsed · {formatKm(session.distanceKm)}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
                         {session.stale
@@ -173,7 +174,7 @@ export default function OverviewPage() {
                           ? ` · ${session.lastLocation.latitude.toFixed(5)}, ${session.lastLocation.longitude.toFixed(5)}`
                           : " · No GPS point yet"}
                       </p>
-                      <Link href={`/lessons/${session.lessonId}`} className="mt-2 inline-block text-sm font-semibold text-accent">
+                      <Link href={`/lessons/${session.lessonId}`} className={`${linkClass} mt-3 inline-block`}>
                         Open lesson →
                       </Link>
                     </article>
@@ -182,13 +183,13 @@ export default function OverviewPage() {
               )}
             </Card>
 
-            <Card title="Needs review">
+            <Card title="Needs review" subtitle="Completed sessions that need staff attention">
               {review.length === 0 ? (
                 <Empty label="No completed sessions need review today." />
               ) : (
                 <div className="space-y-3">
                   {review.map(({ lesson, session }) => (
-                    <article key={session.id} className="rounded-2xl bg-amber-50 p-4">
+                    <article key={session.id} className="rounded-xl border border-amber-200 bg-amber-50 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-sm font-semibold text-amber-950">{studentName(lesson.studentId)}</h3>
                         <Badge tone={trustTone(session.trustScore)}>Trust {session.trustScore ?? "—"}</Badge>
@@ -200,7 +201,7 @@ export default function OverviewPage() {
                             ? session.exceptions.join(", ").replaceAll("_", " ")
                             : "Student confirmation pending"}
                       </p>
-                      <Link href={`/lessons/${lesson.id}`} className="mt-2 inline-block text-sm font-semibold text-accent">
+                      <Link href={`/lessons/${lesson.id}`} className={`${linkClass} mt-3 inline-block`}>
                         Review session →
                       </Link>
                     </article>
@@ -213,7 +214,7 @@ export default function OverviewPage() {
           <Card
             title="Today's schedule"
             action={
-              <Link href="/lessons" className="text-sm font-semibold text-accent">
+              <Link href="/lessons" className={linkClass}>
                 All lessons →
               </Link>
             }
@@ -221,22 +222,25 @@ export default function OverviewPage() {
             {lessons.length === 0 ? (
               <Empty label="No lessons scheduled today." />
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-line">
                 {[...lessons]
                   .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
                   .map((lesson) => (
-                    <div key={lesson.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                      <div>
-                        <p className="font-medium text-slate-950">
-                          {formatTime(lesson.startsAt)}–{formatTime(lesson.endsAt)} · {studentName(lesson.studentId)}
-                        </p>
-                        <p className="text-sm text-slate-500">
+                    <div key={lesson.id} className="flex flex-wrap items-center gap-3 py-3">
+                      <div className="w-24 shrink-0 rounded-lg bg-accentSoft px-2 py-2 text-center">
+                        <p className="text-sm font-extrabold text-accentDark">{formatTime(lesson.startsAt)}</p>
+                        <p className="text-[11px] font-semibold text-muted">to {formatTime(lesson.endsAt)}</p>
+                      </div>
+                      <Avatar name={studentName(lesson.studentId)} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-ink">{studentName(lesson.studentId)}</p>
+                        <p className="truncate text-xs leading-5 text-muted">
                           {instructorName(lesson.instructorId)} · {vehicleLabel(lesson.vehicleId)}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
                         <Badge tone={statusTone(lesson.status)}>{lesson.status.replaceAll("_", " ")}</Badge>
-                        <Link href={`/lessons/${lesson.id}`} className="text-sm font-semibold text-accent">
+                        <Link href={`/lessons/${lesson.id}`} className={linkClass}>
                           Open
                         </Link>
                       </div>

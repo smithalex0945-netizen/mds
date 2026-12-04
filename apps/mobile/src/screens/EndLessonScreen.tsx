@@ -58,6 +58,9 @@ export function EndLessonScreen({ lesson, session, submitting, error, onBack, on
       <Title>Skills covered</Title>
       <Subtitle>{lesson.studentName} · Tracking has stopped. GPS points will upload before the lesson is submitted.</Subtitle>
 
+      <Card>
+        <Text style={styles.cardTitle}>Select skills practised</Text>
+        <Text style={uiStyles.muted}>Tap every skill covered in this lesson.</Text>
       <View style={styles.chips}>
         {skillOptions.map((skill) => {
           const active = selected.includes(skill);
@@ -68,6 +71,7 @@ export function EndLessonScreen({ lesson, session, submitting, error, onBack, on
           );
         })}
       </View>
+      </Card>
 
       <View style={uiStyles.spacer} />
       <Card>
@@ -101,8 +105,8 @@ export function EndLessonScreen({ lesson, session, submitting, error, onBack, on
 
 const styles = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 22 },
-  chip: { borderWidth: 1, borderColor: "#cbd5e1", backgroundColor: "white", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10 },
-  chipActive: { backgroundColor: "#2563eb", borderColor: "#2563eb" },
+  chip: { borderWidth: 1, borderColor: "#dbe4ee", backgroundColor: "white", borderRadius: 999, paddingHorizontal: 16, paddingVertical: 12, minHeight: 44 },
+  chipActive: { backgroundColor: "#0e7c86", borderColor: "#0e7c86" },
   chipText: { color: "#334155", fontWeight: "600" },
   chipTextActive: { color: "white" },
   cardTitle: { fontSize: 18, fontWeight: "800", color: "#0f172a" },

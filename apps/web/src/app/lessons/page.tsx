@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { canWrite, useAuth, useBranch } from "@/lib/auth";
 import {
+  Avatar,
   Badge,
   Card,
   Empty,
@@ -20,8 +21,11 @@ import {
   Field,
   Loading,
   PageHeader,
+  SuccessBox,
   formatDateTime,
+  formatTime,
   inputClass,
+  linkClass,
   primaryButtonClass,
   statusTone,
 } from "@/components/ui";
@@ -134,20 +138,25 @@ export default function LessonsPage() {
         detail="Lessons at the selected branch. The API rejects instructor or vehicle overlaps and shows the conflict here."
       />
       {error ? <ErrorBox message={error} /> : null}
-      {notice ? <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{notice}</p> : null}
+      {notice ? <SuccessBox message={notice} /> : null}
 
       <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
         <Card
           title={`Schedule (${lessons.length})`}
+          subtitle="Grouped by day. Overlaps are rejected by the API."
           action={
-            <select className={inputClass} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Status filter">
-              <option value="">All statuses</option>
-              {["SCHEDULED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "NO_SHOW"].map((status) => (
-                <option key={status} value={status}>
-                  {status.replaceAll("_", " ")}
-                </option>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Status filter">
+              {["", "SCHEDULED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "NO_SHOW"].map((status) => (
+                <button
+                  key={status || "ALL"}
+                  type="button"
+                  onClick={() => setStatusFilter(status)}
+                  className={`min-h-9 rounded-full px-3 py-1.5 text-xs font-bold ring-1 transition ${statusFilter === status ? "bg-ink text-white ring-ink" : "bg-white text-slate-600 ring-line hover:bg-canvas"}`}
+                >
+                  {status ? status.replaceAll("_", " ") : "All"}
+                </button>
               ))}
-            </select>
+            </div>
           }
         >
           {loading ? (
@@ -158,22 +167,25 @@ export default function LessonsPage() {
             <div className="space-y-5">
               {grouped.map(([day, dayLessons]) => (
                 <div key={day}>
-                  <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500">{day}</h3>
-                  <div className="mt-2 divide-y divide-slate-100">
+                  <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">{day}</h3>
+                  <div className="mt-2 space-y-2">
                     {dayLessons.map((lesson) => (
-                      <div key={lesson.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                        <div>
-                          <p className="font-medium text-slate-950">
-                            {formatDateTime(lesson.startsAt)} · {studentName(lesson.studentId)}
-                          </p>
-                          <p className="text-sm text-slate-500">
+                      <div key={lesson.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-canvas px-3 py-3">
+                        <div className="w-20 shrink-0 text-center">
+                          <p className="text-sm font-extrabold text-ink">{formatTime(lesson.startsAt)}</p>
+                          <p className="text-[11px] font-semibold text-muted">{formatTime(lesson.endsAt)}</p>
+                        </div>
+                        <Avatar name={studentName(lesson.studentId)} />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-bold text-ink">{studentName(lesson.studentId)}</p>
+                          <p className="truncate text-xs leading-5 text-muted">
                             {instructorName(lesson.instructorId)} · {vehicleLabel(lesson.vehicleId)}
-                            {lesson.plannedKm ? ` · Planned ${lesson.plannedKm} km` : ""}
+                            {lesson.plannedKm ? ` · Planned ${lesson.plannedKm} km` : ""} · {formatDateTime(lesson.startsAt)}
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
                           <Badge tone={statusTone(lesson.status)}>{lesson.status.replaceAll("_", " ")}</Badge>
-                          <Link href={`/lessons/${lesson.id}`} className="text-sm font-semibold text-accent">
+                          <Link href={`/lessons/${lesson.id}`} className={linkClass}>
                             Open
                           </Link>
                         </div>
@@ -187,7 +199,7 @@ export default function LessonsPage() {
         </Card>
 
         {canWrite(user) ? (
-          <Card title="Schedule a lesson">
+          <Card title="Schedule a lesson" subtitle="Student, instructor, vehicle and time. Conflicts are checked by the API." className="xl:sticky xl:top-20">
             <form onSubmit={onSubmit} className="space-y-4">
               <Field label="Student">
                 <select className={inputClass} value={form.studentId} required onChange={(e) => setForm({ ...form, studentId: e.target.value, studentCourseId: "" })}>

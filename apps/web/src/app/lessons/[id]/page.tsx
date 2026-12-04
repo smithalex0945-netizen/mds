@@ -19,6 +19,10 @@ import {
   inputClass,
   primaryButtonClass,
   secondaryButtonClass,
+  StatCard,
+  SuccessBox,
+  TrustMeter,
+  linkClass,
   statusTone,
   trustTone,
 } from "@/components/ui";
@@ -96,7 +100,7 @@ export default function LessonDetailPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       <div>
-        <Link href="/lessons" className="text-sm font-semibold text-accent">
+        <Link href="/lessons" className={linkClass}>
           ← Back to lessons
         </Link>
       </div>
@@ -106,10 +110,19 @@ export default function LessonDetailPage() {
         detail={`${names.instructor} · ${names.vehicle} · Ends ${formatDateTime(lesson.endsAt)}${lesson.plannedKm ? ` · Planned ${lesson.plannedKm} km` : ""}`}
       />
       {error ? <ErrorBox message={error} /> : null}
-      {notice ? <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{notice}</p> : null}
+      {notice ? <SuccessBox message={notice} /> : null}
+
+      {session ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard label="Distance" value={formatKm(session.distanceKm)} detail="API-calculated GPS distance" tone="blue" />
+          <StatCard label="Duration" value={formatDuration(session.durationSeconds)} detail={session.endedAt ? "Completed session" : "Session in progress"} />
+          <StatCard label="Trust score" value={session.trustScore === null ? "—" : `${session.trustScore}/100`} detail={session.exceptions.length > 0 ? `${session.exceptions.length} exception(s)` : "No exceptions"} tone={session.trustScore !== null && session.trustScore >= 85 ? "green" : "amber"} />
+          <StatCard label="Confirmation" value={session.studentConfirmed ? "Confirmed" : "Pending"} detail={`Verification ${session.verificationLevel ?? "L2"}`} tone={session.studentConfirmed ? "green" : "amber"} />
+        </div>
+      ) : null}
 
       <div className="grid gap-6 xl:grid-cols-2">
-        <Card title="Lesson">
+        <Card title="Lesson" subtitle="Schedule, people and check-in">
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             <div>
               <dt className="text-slate-500">Status</dt>
@@ -167,14 +180,14 @@ export default function LessonDetailPage() {
           </p>
         </Card>
 
-        <Card title="Session summary">
+        <Card title="Session summary" subtitle="GPS evidence, skills and review actions">
           {!session ? (
             <Empty label="No session yet. The instructor starts the session with the student check-in code." />
           ) : (
             <div className="space-y-4">
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-3">
                 <Badge tone={statusTone(session.status)}>{session.status.replaceAll("_", " ")}</Badge>
-                <Badge tone={trustTone(session.trustScore)}>Trust {session.trustScore ?? "—"}</Badge>
+                <TrustMeter score={session.trustScore} />
                 <Badge tone="slate">Verification {session.verificationLevel ?? "L2"}</Badge>
                 <Badge tone={session.studentConfirmed ? "green" : "amber"}>
                   {session.studentConfirmed ? "Student confirmed" : "Confirmation pending"}

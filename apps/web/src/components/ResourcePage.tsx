@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { errorMessage } from "@/lib/api";
 import {
+  Avatar,
   Card,
   Empty,
   ErrorBox,
   Field,
   Loading,
   PageHeader,
+  SuccessBox,
   inputClass,
   primaryButtonClass,
   secondaryButtonClass,
@@ -48,6 +50,7 @@ export function ResourcePage<T extends { id: string }>(props: ResourcePageProps<
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [query, setQuery] = useState("");
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -83,7 +86,7 @@ export function ResourcePage<T extends { id: string }>(props: ResourcePageProps<
         setNotice("Saved changes.");
       } else {
         await props.create(payload);
-        setNotice("Created.");
+        setNotice("Created successfully.");
       }
       setEditing(null);
       setValues(props.initialValues(null));
@@ -95,33 +98,66 @@ export function ResourcePage<T extends { id: string }>(props: ResourcePageProps<
     }
   }
 
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((item) => {
+      const row = props.renderRow(item);
+      return `${row.primary} ${row.secondary ?? ""}`.toLowerCase().includes(q);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, query]);
+
   const showForm = editing ? props.canEdit : props.canCreate;
+  const singular = props.title.endsWith("ies")
+    ? `${props.title.slice(0, -3)}y`
+    : props.title.endsWith("ches")
+      ? props.title.slice(0, -2)
+      : props.title.endsWith("s")
+        ? props.title.slice(0, -1)
+        : props.title;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="mx-auto max-w-7xl space-y-5">
       <PageHeader eyebrow={props.eyebrow} title={props.title} detail={props.detail} />
       {error ? <ErrorBox message={error} /> : null}
-      {notice ? <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{notice}</p> : null}
+      {notice ? <SuccessBox message={notice} /> : null}
 
-      <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
-        <Card title={`${props.title} (${items.length})`}>
+      <div className="grid items-start gap-5 xl:grid-cols-[1.45fr_1fr]">
+        <Card
+          title={`${props.title}`}
+          subtitle={`${filtered.length} of ${items.length} shown`}
+          action={
+            <div className="w-full sm:w-56">
+              <input
+                className={inputClass}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={`Search ${props.title.toLowerCase()}…`}
+                aria-label={`Search ${props.title}`}
+              />
+            </div>
+          }
+        >
           {loading ? (
-            <Loading />
-          ) : items.length === 0 ? (
-            <Empty label={`No ${props.title.toLowerCase()} yet.`} />
+            <Loading label={`Loading ${props.title.toLowerCase()}…`} />
+          ) : filtered.length === 0 ? (
+            <Empty label={query ? "No records match your search." : `No ${props.title.toLowerCase()} yet.`} />
           ) : (
-            <div className="divide-y divide-slate-100">
-              {items.map((item) => {
+            <div className="divide-y divide-line">
+              {filtered.map((item) => {
                 const row = props.renderRow(item);
+                const selected = editing?.id === item.id;
                 return (
-                  <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div>
-                      <p className="font-medium text-slate-950">{row.primary}</p>
-                      {row.secondary ? <p className="text-sm text-slate-500">{row.secondary}</p> : null}
+                  <div key={item.id} className={`flex flex-wrap items-center gap-3 rounded-xl px-2 py-3 ${selected ? "bg-accentSoft" : "hover:bg-canvas"}`}>
+                    <Avatar name={row.primary} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-ink">{row.primary}</p>
+                      {row.secondary ? <p className="mt-0.5 truncate text-xs leading-5 text-muted">{row.secondary}</p> : null}
                     </div>
                     {props.canEdit ? (
                       <button type="button" className={secondaryButtonClass} onClick={() => setEditing(item)}>
-                        Edit
+                        {selected ? "Editing" : "Edit"}
                       </button>
                     ) : null}
                   </div>
@@ -132,12 +168,12 @@ export function ResourcePage<T extends { id: string }>(props: ResourcePageProps<
         </Card>
 
         {showForm ? (
-          <Card title={editing ? `Edit ${props.title.slice(0, -1)}` : `Add ${props.title.slice(0, -1)}`}>
+          <Card title={editing ? `Edit ${singular}` : `Add ${singular}`} subtitle={editing ? "Review the fields, then save your changes." : "Fill the required fields to create this record."} className="xl:sticky xl:top-20">
             <form onSubmit={onSubmit} className="space-y-4">
               {props.fields
                 .filter((field) => !(editing && field.createOnly))
                 .map((field) => (
-                  <Field key={field.key} label={field.label}>
+                  <Field key={field.key} label={field.required ? `${field.label} *` : field.label}>
                     {field.type === "select" ? (
                       <select
                         className={inputClass}
@@ -153,12 +189,15 @@ export function ResourcePage<T extends { id: string }>(props: ResourcePageProps<
                         ))}
                       </select>
                     ) : field.type === "checkbox" ? (
-                      <input
-                        type="checkbox"
-                        className="h-5 w-5"
-                        checked={values[field.key] === "true"}
-                        onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.checked ? "true" : "false" }))}
-                      />
+                      <span className="flex min-h-11 items-center gap-3 rounded-lg border border-line bg-canvas px-3">
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 accent-teal-700"
+                          checked={values[field.key] === "true"}
+                          onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.checked ? "true" : "false" }))}
+                        />
+                        <span className="text-sm font-medium text-slate-700">{values[field.key] === "true" ? "Enabled" : "Disabled"}</span>
+                      </span>
                     ) : (
                       <input
                         className={inputClass}
@@ -171,9 +210,9 @@ export function ResourcePage<T extends { id: string }>(props: ResourcePageProps<
                     )}
                   </Field>
                 ))}
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2 border-t border-line pt-4">
                 <button type="submit" className={primaryButtonClass} disabled={saving}>
-                  {saving ? "Saving…" : editing ? "Save changes" : "Create"}
+                  {saving ? "Saving…" : editing ? "Save changes" : `Create ${singular.toLowerCase()}`}
                 </button>
                 {editing ? (
                   <button type="button" className={secondaryButtonClass} onClick={() => setEditing(null)}>
@@ -184,7 +223,7 @@ export function ResourcePage<T extends { id: string }>(props: ResourcePageProps<
             </form>
           </Card>
         ) : (
-          <Card title="Read-only">
+          <Card title="Read-only" subtitle="Permissions">
             <Empty label="Your role can view this list but cannot make changes." />
           </Card>
         )}

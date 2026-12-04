@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorMessage, type Course, type Enrolment, type Instructor, type Lesson, type LessonSession, type Student } from "@/lib/api";
 import { useBranch } from "@/lib/auth";
-import { Badge, Card, Empty, ErrorBox, Loading, PageHeader, formatKm, trustTone } from "@/components/ui";
+import { Avatar, Badge, Card, Empty, ErrorBox, Loading, PageHeader, StatCard, TrustMeter, formatKm, trustTone } from "@/components/ui";
 
 interface SessionByLesson {
   lesson: Lesson;
@@ -101,6 +101,12 @@ export default function ReportsPage() {
       {loading ? (
         <Loading label="Building reports…" />
       ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <StatCard label="Completed lessons" value={sessions.length} detail="With session records" tone="green" />
+            <StatCard label="Distance driven" value={formatKm(sessions.reduce((sum, s) => sum + (s.session.distanceKm ?? 0), 0))} detail="API-calculated GPS distance" tone="blue" />
+            <StatCard label="Disputes" value={sessions.filter((s) => s.session.status === "DISPUTED").length} detail="Sessions needing resolution" tone={sessions.some((s) => s.session.status === "DISPUTED") ? "amber" : "green"} />
+          </div>
         <div className="grid gap-6 xl:grid-cols-2">
           <Card title="Instructor summary">
             {instructorRows.length === 0 ? (
@@ -108,15 +114,16 @@ export default function ReportsPage() {
             ) : (
               <div className="divide-y divide-slate-100">
                 {instructorRows.map((row) => (
-                  <div key={row.instructor.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div>
-                      <p className="font-medium text-slate-950">{row.instructor.name}</p>
-                      <p className="text-sm text-slate-500">
+                  <div key={row.instructor.id} className="flex flex-wrap items-center gap-3 py-3">
+                    <Avatar name={row.instructor.name} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-ink">{row.instructor.name}</p>
+                      <p className="text-xs leading-5 text-muted">
                         {row.lessons} completed · {formatKm(row.km)}
                         {row.disputed > 0 ? ` · ${row.disputed} disputed` : ""}
                       </p>
                     </div>
-                    <Badge tone={trustTone(row.avgTrust)}>Avg trust {row.avgTrust ?? "—"}</Badge>
+                    <TrustMeter score={row.avgTrust} />
                   </div>
                 ))}
               </div>
@@ -131,7 +138,7 @@ export default function ReportsPage() {
                 {studentRows.map((row) => (
                   <div key={row.student.id} className="py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-medium text-slate-950">{row.student.name}</p>
+                      <span className="flex items-center gap-2"><Avatar name={row.student.name} /><span className="text-sm font-bold text-ink">{row.student.name}</span></span>
                       <p className="text-sm font-semibold text-slate-900">
                         {row.course ? `${row.completed}/${row.course.totalLessons} lessons` : `${row.completed} lessons`}
                       </p>
@@ -142,7 +149,7 @@ export default function ReportsPage() {
                     {row.course ? (
                       <div className="mt-2 h-2 rounded-full bg-slate-100">
                         <div
-                          className="h-2 rounded-full bg-accent"
+                          className="h-2 rounded-full bg-accent transition-all"
                           style={{ width: `${Math.min(100, (row.completed / row.course.totalLessons) * 100)}%` }}
                         />
                       </div>
@@ -153,6 +160,7 @@ export default function ReportsPage() {
             )}
           </Card>
         </div>
+        </>
       )}
     </div>
   );
