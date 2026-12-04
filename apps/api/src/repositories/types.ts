@@ -298,4 +298,6 @@ export interface Repositories {
   lessonSessions: LessonSessionRepository;
   /** "prisma" in production wiring, "memory" for local dev/tests. */
   kind: "prisma" | "memory";
+  /** Readiness probe used by GET /api/ready. */
+  healthCheck(): Promise<{ ok: boolean; detail: string }>;
 }

@@ -1,0 +1,231 @@
+# MDS pilot runbook
+
+Stage 6 hardening notes for running MDS in a controlled one-branch pilot. This document is an engineering runbook only. It does not contain pricing, outreach, or customer commitments.
+
+## What Stage 6 hardened
+
+- API production environment validation: production boot fails unless `JWT_SECRET` is at least 32 characters, `DATABASE_URL` is set, `CORS_ORIGINS` lists the dashboard origin(s), and `SEED_DEMO_USERS` is not true.
+- Browser CORS is allow-listed through `CORS_ORIGINS`. Native mobile requests without an `Origin` header are not CORS-gated, but they still require API auth.
+- Request bodies are bounded by `BODY_LIMIT_BYTES`.
+- Auth and GPS ingestion have in-memory fixed-window rate limits. This is suitable for a single API instance pilot; move buckets to Redis before running multiple API instances.
+- API errors share one shape: `{ error, message, requestId, issues? }`. Validation errors include Zod `issues`; unexpected errors do not leak stack traces.
+- Responses include basic security headers (`x-content-type-options`, `x-frame-options`, `referrer-policy`, `cache-control: no-store`).
+- `GET /api/health` is liveness only. `GET /api/ready` checks repository readiness; with Prisma it runs `SELECT 1` and checks `postgis_version()`.
+- Demo seed data is dev/test only. Production uses the gated pilot seed described below.
+
+## Local development
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Start local Postgres/PostGIS:
+
+```bash
+docker compose up -d postgres
+```
+
+Docker Compose binds Postgres and Redis to localhost only. Redis is optional today; the API does not use it yet.
+
+Copy environment examples:
+
+```bash
+cp .env.example .env
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
+cp apps/mobile/.env.example apps/mobile/.env
+```
+
+Run the API, dashboard, and instructor app in separate terminals:
+
+```bash
+npm run dev:api
+npm run dev:web
+npm run dev:mobile
+```
+
+For Android background-location behaviour, use an Expo development build rather than relying only on Expo Go:
+
+```bash
+npm run android --workspace=@mds/mobile
+```
+
+## Environment variables
+
+### Root `.env`
+
+Used by Docker Compose and as a local reference for the database URL.
+
+| Variable | Purpose |
+| --- | --- |
+| `POSTGRES_DB` | Local Postgres database name |
+| `POSTGRES_USER` | Local Postgres user |
+| `POSTGRES_PASSWORD` | Local Postgres password; replace outside local dev |
+| `DATABASE_URL` | Prisma connection string for the API/seed |
+
+### API `apps/api/.env`
+
+| Variable | Purpose |
+| --- | --- |
+| `NODE_ENV` | `development`, `test`, or `production` |
+| `API_HOST` | Listen host, default `0.0.0.0` |
+| `API_PORT` | Listen port, default `4000` |
+| `TRUST_PROXY` | Set `true` only behind a trusted reverse proxy/load balancer |
+| `DATABASE_URL` | Required in production. Remove it only for in-memory dev/tests |
+| `JWT_SECRET` | Required in production, minimum 32 characters |
+| `JWT_ACCESS_TTL_SECONDS` | Access-token lifetime |
+| `JWT_REFRESH_TTL_DAYS` | Refresh-token lifetime |
+| `CORS_ORIGINS` | Comma-separated browser origins allowed to call the API |
+| `BODY_LIMIT_BYTES` | Maximum request body size |
+| `RATE_LIMIT_WINDOW_MS` | Rate-limit window |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | Login/refresh attempts per IP+email bucket |
+| `GPS_RATE_LIMIT_PER_MINUTE` | GPS batch uploads per user/session bucket |
+| `SEED_DEMO_USERS` | Dev/test only; refused in production |
+| `PILOT_BRANCH_NAME` | Pilot seed branch name |
+| `PILOT_BRANCH_CITY` | Pilot seed branch city |
+| `PILOT_OWNER_NAME` | Pilot seed owner display name |
+| `PILOT_OWNER_EMAIL` | Pilot seed owner login email |
+| `PILOT_OWNER_PASSWORD` | Pilot seed owner password, minimum 12 characters |
+
+### Dashboard `apps/web/.env.local`
+
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_API_BASE_URL` | Fastify API base URL, for example `http://localhost:4000/api` |
+
+### Instructor app `apps/mobile/.env`
+
+| Variable | Purpose |
+| --- | --- |
+| `EXPO_PUBLIC_API_URL` | Fastify API base URL. Use `http://10.0.2.2:4000/api` for the Android emulator or the computer LAN IP for a physical phone |
+
+## Database, migrations, and seed
+
+Validate and generate Prisma artifacts:
+
+```bash
+npm run db:validate
+npm run db:generate
+```
+
+Create a development migration after schema changes:
+
+```bash
+npm run db:migrate:dev -- --name <change_name>
+```
+
+Apply migrations in a deployed environment:
+
+```bash
+npm run db:migrate:deploy
+```
+
+Check migration status:
+
+```bash
+npm run prisma:migrate:status --workspace=@mds/api
+```
+
+Pilot seed creates only the first branch and owner account from `PILOT_*` variables. It is idempotent: if the branch or owner already exists, it reuses them and does not change the owner password.
+
+```bash
+npm run db:seed
+```
+
+Seed rules:
+
+- Run migrations before `db:seed`.
+- Set `PILOT_OWNER_PASSWORD` through the deployment secret store, not in git.
+- Change the pilot owner password after first login if the deployment process shared it with operators.
+- Do not use `SEED_DEMO_USERS=true` in production; the API refuses to boot with it there.
+
+## API endpoint summary
+
+Base path: `/api`.
+
+- Health: `GET /health`, `GET /ready`
+- Auth: `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`
+- Core records: `GET|POST /branches`, `GET|PATCH /branches/:id`; same pattern for `/instructors`, `/students`, `/vehicles`, and `/courses`
+- Enrolments: `GET|POST /enrolments`
+- Lessons: `GET|POST /lessons`, `GET|PATCH /lessons/:id`
+- Lesson sessions: `POST /lesson-sessions/start`, `POST /lesson-sessions/gps-points`, `POST /lesson-sessions/end`, `POST /lesson-sessions/confirm`, `POST /lesson-sessions/dispute`
+- Live/session reads: `GET /lesson-sessions/live`, `GET /lesson-sessions/:id`, `GET /lessons/:id/session`
+
+## Verification commands
+
+```bash
+npm run typecheck
+npm test
+npm run test:mobile
+npm run build --workspace=@mds/web
+npm run db:validate
+npm run db:generate
+```
+
+Expo checks:
+
+```bash
+npx expo config --type public --workspace=@mds/mobile
+npx expo export --platform android --workspace=@mds/mobile
+npx expo export --platform ios --workspace=@mds/mobile
+```
+
+If Expo export writes output folders, do not commit generated export output unless the repository intentionally tracks it.
+
+## GPS field-test protocol
+
+Goal: prove phone GPS distance is close enough to vehicle odometer distance on normal city training routes before relying on it for pilot review.
+
+Target: GPS distance within 5% of odometer distance on sampled normal routes. Treat this as a pilot gate to measure, not a guarantee.
+
+Method:
+
+1. Pick normal city routes used in lessons. Include at least one route with traffic stops, one with turns/U-turns, and one with tree cover or tall buildings if those are common.
+2. Use the actual instructor phone model and an Expo development build.
+3. Record odometer start and end from the vehicle dashboard. Photograph both readings for the test log.
+4. Start the lesson in the app only after student check-in. Keep the phone in the normal instructor position.
+5. Drive the route at normal lesson speed. Note phone placement, battery saver state, network state, and any app/OS warnings.
+6. End the lesson in the app. Record API GPS distance, duration, trust score, exceptions, and odometer distance.
+7. Calculate error: `abs(gpsKm - odometerKm) / odometerKm * 100`.
+8. Repeat each route at least three times. Investigate any run above 5% before widening the pilot.
+9. Separately test screen-off behaviour, app backgrounding, low network, airplane-mode queue recovery, and phone restart during an active lesson.
+
+Pass criteria for the pilot gate:
+
+- Median error at or below 5% on normal routes.
+- No unexplained missing session records.
+- Signal gaps and exceptions are visible to the owner without calling the instructor.
+- Battery drain is acceptable for a full lesson day on the pilot phone.
+
+## Security and privacy notes
+
+- GPS tracking is lesson-only. The instructor app starts tracking after API session creation and stops at lesson end.
+- Student check-in is required before a session starts. Student confirmation/dispute state is stored with the session summary.
+- Mock-location points are flagged and excluded from distance calculation by the shared GPS processor.
+- Refresh tokens are stored only as hashes and rotate on refresh. Access tokens are short-lived JWTs.
+- Branch-bound roles are scoped to their branch; instructors can write only their own lesson sessions.
+- Do not put real student, instructor, vehicle, or location data into demo seeds, screenshots, or test fixtures.
+- Define retention before a real pilot: how long raw GPS points are kept, who can view live locations, how disputes are resolved, and how records are exported/deleted on request.
+- Production secrets belong in the deployment secret store. Rotate `JWT_SECRET` and database credentials if they are exposed.
+
+## Deployment checklist
+
+- Provision Postgres with PostGIS enabled.
+- Set production API env: `NODE_ENV=production`, strong `JWT_SECRET`, `DATABASE_URL`, `CORS_ORIGINS`, and `SEED_DEMO_USERS=false`.
+- Run `npm run db:generate`, `npm run db:migrate:deploy`, then `npm run db:seed` with pilot seed variables set.
+- Confirm `GET /api/health` returns `status: ok` and `GET /api/ready` returns `status: ready`.
+- Point dashboard `NEXT_PUBLIC_API_BASE_URL` and mobile `EXPO_PUBLIC_API_URL` at the deployed API.
+- Put the API behind HTTPS. Set `TRUST_PROXY=true` only when the proxy is trusted and forwards client IP correctly.
+- Run the GPS field-test protocol on the actual pilot phone before expanding beyond shadow mode.
+- Start with shadow mode: compare app records with the school's existing lesson records before using MDS as the source of truth.
+- Keep a rollback plan: previous API build, database backup before migration, and a manual lesson-record fallback during the pilot.
+
+## Known pilot blockers to verify on real infrastructure
+
+- In the Stage 6 workspace, `npm run db:validate`, `npm run db:generate`, and `prisma migrate diff` were attempted but blocked by `ECONNRESET` while Prisma tried to fetch engines. Run those commands in an environment with network access or cached Prisma engines, then generate/commit migrations before deployment.
+- Prisma migrations and repositories still need a live Postgres/PostGIS run in the target environment.
+- Real-device background GPS, OEM battery-kill behaviour, and battery drain still need pilot-phone testing.
+- Live route maps/replay are not part of Stage 6.
+- Multi-instance rate limiting needs Redis-backed buckets before horizontal API scaling.

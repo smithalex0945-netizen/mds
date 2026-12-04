@@ -1,24 +1,28 @@
+# Local development infrastructure only. Ports bind to localhost; do not
+# expose this Compose stack directly to a network.
 services:
   postgres:
     image: postgis/postgis:16-3.4
     environment:
-      POSTGRES_DB: mds
-      POSTGRES_USER: mds
-      POSTGRES_PASSWORD: mds
+      POSTGRES_DB: ${POSTGRES_DB:-mds}
+      POSTGRES_USER: ${POSTGRES_USER:-mds}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mds}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - mds-postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mds -d mds"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mds} -d ${POSTGRES_DB:-mds}"]
       interval: 5s
       timeout: 3s
       retries: 10
 
+  # Optional: the API does not use Redis yet. It is kept for future
+  # multi-instance rate limiting / queues.
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

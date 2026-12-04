@@ -111,6 +111,9 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
 
   return {
     kind: "memory",
+    async healthCheck() {
+      return { ok: true, detail: "in-memory repositories (local dev/tests only)" };
+    },
     users: {
       async findByEmail(email) {
         return users.find((u) => u.email === email) ?? null;

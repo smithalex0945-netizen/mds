@@ -1,32 +1,77 @@
 import { z } from "zod";
 
-const DEV_JWT_SECRET = "dev-only-jwt-secret-do-not-use-in-production";
+const DEV_JWT_SECRET = "mds-dev-only-secret-change-before-production";
+
+const DEFAULT_DEV_CORS_ORIGINS = [
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "http://localhost:8081",
+  "http://127.0.0.1:8081",
+];
+
+const booleanFromString = z
+  .string()
+  .default("false")
+  .transform((value) => value === "true");
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  API_HOST: z.string().min(1).default("0.0.0.0"),
   API_PORT: z.coerce.number().int().positive().default(4000),
-  // Required in production. A dev-only fallback is used outside production so
-  // local development and tests can boot without secrets management.
-  JWT_SECRET: z.string().min(16).optional(),
+  // Set true only behind a trusted reverse proxy/load balancer so request.ip
+  // (used for rate limiting) reflects the real client.
+  TRUST_PROXY: booleanFromString,
+  // Required in production (minimum 32 chars). A dev-only fallback is used
+  // outside production so local development and tests can boot without
+  // secrets management.
+  JWT_SECRET: z.string().optional(),
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   JWT_REFRESH_TTL_DAYS: z.coerce.number().int().positive().default(30),
   // When set, Prisma repositories are used. When unset, in-memory repositories
-  // back the API (local development and tests only).
-  DATABASE_URL: z.string().optional(),
+  // back the API (local development and tests only). Required in production.
+  DATABASE_URL: z.string().min(1).optional(),
+  // Comma-separated browser origins allowed by CORS. Native mobile requests
+  // usually have no Origin header and are not CORS-gated. Required in
+  // production; localhost dashboard/Expo origins are the dev default.
+  CORS_ORIGINS: z.string().optional(),
+  // Request body ceiling. GPS batches are capped at 1000 points by schema;
+  // 1 MiB leaves ample headroom while bounding abuse.
+  BODY_LIMIT_BYTES: z.coerce.number().int().min(1024).max(10 * 1024 * 1024).default(1024 * 1024),
+  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+  AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(20),
+  GPS_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(120),
   // Seeds clearly-marked demo users/data into in-memory repositories.
-  // Ignored in production.
-  SEED_DEMO_USERS: z
-    .string()
-    .default("false")
-    .transform((value) => value === "true"),
+  // Refused in production.
+  SEED_DEMO_USERS: booleanFromString,
 });
 
-export type Env = z.infer<typeof EnvSchema> & { jwtSecret: string };
+export type Env = z.infer<typeof EnvSchema> & { jwtSecret: string; corsOrigins: string[] };
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = EnvSchema.parse(source);
-  if (parsed.NODE_ENV === "production" && !parsed.JWT_SECRET) {
-    throw new Error("JWT_SECRET must be set in production");
+  const corsOrigins = (parsed.CORS_ORIGINS ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  if (parsed.NODE_ENV === "production") {
+    if (!parsed.JWT_SECRET || parsed.JWT_SECRET.length < 32) {
+      throw new Error("JWT_SECRET must be set to at least 32 characters in production");
+    }
+    if (!parsed.DATABASE_URL) {
+      throw new Error("DATABASE_URL must be set in production (in-memory repositories are dev/test only)");
+    }
+    if (corsOrigins.length === 0) {
+      throw new Error("CORS_ORIGINS must list the dashboard origin(s) in production");
+    }
+    if (parsed.SEED_DEMO_USERS) {
+      throw new Error("SEED_DEMO_USERS must not be true in production");
+    }
   }
-  return { ...parsed, jwtSecret: parsed.JWT_SECRET ?? DEV_JWT_SECRET };
+
+  return {
+    ...parsed,
+    jwtSecret: parsed.JWT_SECRET ?? DEV_JWT_SECRET,
+    corsOrigins: corsOrigins.length > 0 ? corsOrigins : DEFAULT_DEV_CORS_ORIGINS,
+  };
 }

@@ -4,6 +4,7 @@ import { verifyPassword } from "../auth/passwords";
 import { createRefreshToken, hashRefreshToken, signAccessToken } from "../auth/tokens";
 import type { Env } from "../config/env";
 import { requireAuth } from "../plugins/auth";
+import { bodyStringField, createRateLimiter } from "../plugins/rate-limit";
 import type { Repositories, UserRecord } from "../repositories/types";
 
 function publicUser(user: UserRecord) {
@@ -23,7 +24,14 @@ async function issueTokens(env: Env, repos: Repositories, user: UserRecord) {
 }
 
 export function registerAuthRoutes(app: FastifyInstance, env: Env, repos: Repositories): void {
-  app.post("/auth/login", async (request, reply) => {
+  const authRateLimit = createRateLimiter({
+    max: env.AUTH_RATE_LIMIT_PER_MINUTE,
+    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    key: (request) => `auth:${request.ip}:${bodyStringField(request, "email") ?? "unknown"}`,
+    message: "Too many authentication attempts; retry later",
+  });
+
+  app.post("/auth/login", { preHandler: authRateLimit }, async (request, reply) => {
     const payload = LoginSchema.parse(request.body);
     const user = await repos.users.findByEmail(payload.email);
     if (!user || !user.isActive || !user.passwordHash) {
@@ -37,7 +45,7 @@ export function registerAuthRoutes(app: FastifyInstance, env: Env, repos: Reposi
     return { ...tokens, user: publicUser(user) };
   });
 
-  app.post("/auth/refresh", async (request, reply) => {
+  app.post("/auth/refresh", { preHandler: authRateLimit }, async (request, reply) => {
     const payload = RefreshTokenSchema.parse(request.body);
     const record = await repos.refreshTokens.findByHash(hashRefreshToken(payload.refreshToken));
     if (!record || record.revokedAt || new Date(record.expiresAt).getTime() <= Date.now()) {

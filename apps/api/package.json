@@ -20,8 +20,15 @@
     "prisma:validate": "prisma validate",
     "start": "tsx src/main.ts",
     "start:dev": "tsx watch src/main.ts",
-    "test": "tsx --test test/auth.test.ts test/core.test.ts test/lessons.test.ts",
-    "typecheck": "tsc --noEmit"
+    "test": "tsx --test test/auth.test.ts test/core.test.ts test/lessons.test.ts test/hardening.test.ts",
+    "typecheck": "tsc --noEmit",
+    "prisma:migrate:dev": "prisma migrate dev",
+    "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:migrate:status": "prisma migrate status",
+    "db:seed": "tsx prisma/seed.ts"
   },
-  "version": "0.1.0"
+  "version": "0.1.0",
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  }
 }

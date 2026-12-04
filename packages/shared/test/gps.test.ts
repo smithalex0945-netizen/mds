@@ -48,6 +48,56 @@ test("mock locations reduce trust score", () => {
   assert.ok(result.trustScore < 80);
 });
 
+test("poor accuracy fixes are rejected and flagged", () => {
+  const result = processGpsPoints([
+    point({ seq: 0 }),
+    point({ seq: 1, timestamp: "2026-12-04T10:00:10.000Z", latitude: 15.8507, accuracyMeters: 80 }),
+    point({ seq: 2, timestamp: "2026-12-04T10:00:20.000Z", latitude: 15.8517 }),
+  ]);
+  assert.equal(result.rejectedPoints.length, 1);
+  assert.ok(result.exceptions.includes("POOR_ACCURACY"));
+});
+
+test("long gaps, missing check-in/confirmation, short lesson, odometer mismatch are flagged", () => {
+  const start = Date.parse("2026-12-04T10:00:00.000Z");
+  const result = processGpsPoints(
+    [
+      point({ seq: 0, timestamp: new Date(start).toISOString(), speedMps: 2 }),
+      point({ seq: 1, timestamp: new Date(start + 60_000).toISOString(), latitude: 15.8507, speedMps: 2 }),
+      point({ seq: 2, timestamp: new Date(start + 600_000).toISOString(), latitude: 15.8597, speedMps: 2 }),
+      point({ seq: 3, timestamp: new Date(start + 720_000).toISOString(), latitude: 15.8617, speedMps: 2 }),
+    ],
+    {
+      studentCheckedIn: false,
+      studentConfirmed: false,
+      plannedDurationSeconds: 3600,
+      plannedKm: 8,
+      odometerDistanceKm: 8,
+    },
+  );
+  for (const code of [
+    "GPS_GAP",
+    "MISSING_STUDENT_CHECKIN",
+    "MISSING_STUDENT_CONFIRMATION",
+    "SHORT_LESSON",
+    "ODOMETER_MISMATCH",
+  ] as const) {
+    assert.ok(result.exceptions.includes(code), `expected ${code} in ${result.exceptions.join(",")}`);
+  }
+  assert.ok(result.trustScore < 60);
+});
+
+test("duplicate sequence numbers are rejected, not double-counted", () => {
+  const result = processGpsPoints([
+    point({ seq: 0 }),
+    point({ seq: 1, timestamp: "2026-12-04T10:00:10.000Z", latitude: 15.8507 }),
+    point({ seq: 1, timestamp: "2026-12-04T10:00:10.000Z", latitude: 15.8507 }),
+    point({ seq: 2, timestamp: "2026-12-04T10:00:20.000Z", latitude: 15.8517 }),
+  ]);
+  assert.equal(result.rejectedPoints.length, 1);
+  assert.ok(result.distanceMeters > 180 && result.distanceMeters < 260);
+});
+
 test("normal moving route produces distance and high trust", () => {
   const result = processGpsPoints(
     [

@@ -1,1 +1,21 @@
-{"dependencies":{"zod":"^3.25.0"},"devDependencies":{"typescript":"^5.8.0"},"exports":{".":"./src/index.ts"},"main":"src/index.ts","name":"@mds/shared","private":true,"scripts":{"test":"node --test test/gps.test.ts","typecheck":"tsc --noEmit"},"type":"module","types":"src/index.ts","version":"0.1.0"}
+{
+  "dependencies": {
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "main": "src/index.ts",
+  "name": "@mds/shared",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/gps.test.ts test/schemas.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module",
+  "types": "src/index.ts",
+  "version": "0.1.0"
+}
