@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
@@ -243,7 +244,10 @@ model LessonSession {
   gpsPoints          GpsPoint[]
   skills             LessonSkill[]
   exceptions         SessionException[]
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
 
+  @@index([status, startedAt])
   @@index([instructorId, startedAt])
   @@index([studentId, startedAt])
   @@map("lesson_sessions")

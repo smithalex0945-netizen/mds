@@ -7,7 +7,9 @@ import {
   GpsBatchSchema,
   StartLessonSessionSchema,
 } from "@mds/shared";
+import type { Env } from "../config/env";
 import { canAccessBranch, forbidBranch, requireRoles } from "../plugins/auth";
+import { bodyStringField, createRateLimiter } from "../plugins/rate-limit";
 import { ConflictError, type LessonRecord, type LessonSessionRecord, type Repositories } from "../repositories/types";
 import { sessionView, summarizeSession } from "../services/lesson-session.service";
 
@@ -54,7 +56,13 @@ async function loadSessionContext(
   return { session, lesson };
 }
 
-export function registerLessonSessionRoutes(app: FastifyInstance, repos: Repositories): void {
+export function registerLessonSessionRoutes(app: FastifyInstance, repos: Repositories, env: Env): void {
+  const gpsRateLimit = createRateLimiter({
+    max: env.GPS_RATE_LIMIT_PER_MINUTE,
+    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    key: (request) => `gps:${request.user?.id ?? request.ip}:${bodyStringField(request, "sessionId") ?? "unknown"}`,
+    message: "GPS upload rate exceeded; retry later",
+  });
   app.post("/lesson-sessions/start", { preHandler: requireRoles(...SESSION_WRITE_ROLES) }, async (request, reply) => {
     const payload = StartLessonSessionSchema.parse(request.body);
     const lesson = await repos.lessons.getById(payload.lessonId);
@@ -86,7 +94,7 @@ export function registerLessonSessionRoutes(app: FastifyInstance, repos: Reposit
     }
   });
 
-  app.post("/lesson-sessions/gps-points", { preHandler: requireRoles(...SESSION_WRITE_ROLES) }, async (request, reply) => {
+  app.post("/lesson-sessions/gps-points", { preHandler: [requireRoles(...SESSION_WRITE_ROLES), gpsRateLimit] }, async (request, reply) => {
     const payload = GpsBatchSchema.parse(request.body);
     const ctx = await loadSessionContext(repos, reply, payload.sessionId);
     if (!ctx) return;

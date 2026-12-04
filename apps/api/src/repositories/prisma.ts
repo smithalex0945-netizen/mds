@@ -30,6 +30,7 @@ interface Delegate<Row> {
 }
 
 interface PrismaLike {
+  $queryRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<unknown>;
   user: Delegate<Record<string, unknown>>;
   refreshToken: Delegate<Record<string, unknown>>;
   branch: Delegate<Record<string, unknown>>;
@@ -250,6 +251,19 @@ export async function createPrismaRepositories(): Promise<Repositories> {
 
   return {
     kind: "prisma",
+    async healthCheck() {
+      try {
+        await prisma.$queryRaw`SELECT 1`;
+      } catch {
+        return { ok: false, detail: "database query failed" };
+      }
+      try {
+        await prisma.$queryRaw`SELECT postgis_version()`;
+      } catch {
+        return { ok: false, detail: "PostGIS extension not available" };
+      }
+      return { ok: true, detail: "postgres + postgis reachable" };
+    },
     users: {
       async findByEmail(email) {
         const row = await prisma.user.findUnique({ where: { email } });

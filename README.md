@@ -130,7 +130,7 @@ The API is a separate Fastify service (the Next.js dashboard and Expo app are cl
 
 Endpoints:
 
-- `GET /api/health`
+- `GET /api/health` (liveness), `GET /api/ready` (repository/database readiness)
 - `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/me`
 - `GET|POST /api/branches`, `GET|PATCH /api/branches/:id`
 - `GET|POST /api/instructors`, `GET|PATCH /api/instructors/:id`
@@ -149,6 +149,8 @@ Endpoints:
 
 **Stage 5** integrates the Expo instructor app against the Stage 2/3 APIs. Instructors sign in with tokens stored in the phone secure store (non-instructor roles are rejected), see today's and upcoming lessons enriched with student/vehicle/branch names, open a lesson detail, enter the student's check-in code and optional odometer start, grant foreground/background location permission with an in-app rationale, and start tracking only after the API creates the lesson session. GPS runs through the isolated `LocationService` foreground-service implementation with speed- and battery-aware sampling; points are queued in SQLite with persistent sequence numbers and duplicate fingerprints, uploaded in batches with retry/backoff, and restored after app restarts. The live lesson screen shows elapsed time, client distance estimate, GPS quality, battery/sampling state, pending uploads, and pause/resume/end controls. Ending a lesson captures skills, notes, and optional odometer end; GPS flushes before the end request, and offline end requests stay queued until sync succeeds. Set `EXPO_PUBLIC_API_URL` (see `apps/mobile/.env.example`) to the Fastify API base URL; use `http://10.0.2.2:4000/api` for the Android emulator or the computer's LAN IP for a physical phone. Real-device background GPS, OEM battery-kill behaviour, and battery drain still require pilot-phone testing with an Expo development build.
 
+**Stage 6** hardens the pilot path: production env validation (strong `JWT_SECRET`, required `DATABASE_URL` and `CORS_ORIGINS`, demo seed refused), allow-listed browser CORS, body limits, auth/GPS rate limiting, consistent API errors with request IDs, security headers, `GET /api/ready` readiness checks, a gated idempotent pilot seed (`npm run db:seed`) that creates only the first branch and owner from `PILOT_*` variables, migration scripts, and broader tests for env validation, health/readiness, CORS, rate limits, token rejection, lesson lifecycle guards, GPS trust exceptions, and shared schemas. See [docs/PILOT_RUNBOOK.md](docs/PILOT_RUNBOOK.md) for local setup, environment variables, migration/seed commands, the GPS odometer field-test protocol, security/privacy notes, and the deployment checklist.
+
 ## Pilot gates
 
 Before expanding beyond a one-branch pilot:
@@ -163,7 +165,7 @@ Before expanding beyond a one-branch pilot:
 
 ## Next engineering steps
 
-1. Stage 6: tests, docs, and pilot hardening.
-2. Add Prisma migrations and run the API against a real Postgres/PostGIS database.
+1. Run Prisma migrations and the API against a real Postgres/PostGIS database in the target environment.
+2. Test background GPS, OEM battery-kill behaviour, and battery drain on actual pilot instructor phones.
 3. Integrate MapLibre for live routes and replay.
-4. Test background GPS on actual pilot instructor phones.
+4. Move rate-limit buckets to Redis before running multiple API instances.
