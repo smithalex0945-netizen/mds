@@ -57,7 +57,8 @@ export interface Lesson {
   endsAt: string;
   plannedKm: number | null;
   status: LessonStatus;
-  checkInCode: string;
+  /** Staff-only; instructors receive null and must get the code from the student. */
+  checkInCode: string | null;
   createdAt: string;
   updatedAt: string;
 }

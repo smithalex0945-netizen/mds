@@ -15,8 +15,9 @@ import {
   VehicleUpdateSchema,
 } from "@mds/shared";
 import { hashPassword } from "../auth/passwords";
-import { canAccessBranch, forbidBranch, requireRoles } from "../plugins/auth";
+import { canAccessBranch, forbidBranch, requireRoles, scopedBranchId } from "../plugins/auth";
 import { ConflictError, type Repositories } from "../repositories/types";
+import { audit } from "../services/audit";
 
 const ListQuerySchema = PaginationQuerySchema.extend({
   branchId: z.string().min(1).optional(),
@@ -44,9 +45,11 @@ async function conflict(reply: FastifyReply, error: unknown): Promise<boolean> {
 
 export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): void {
   // --- Branches -----------------------------------------------------------
-  app.get("/branches", { preHandler: requireRoles(...READ_ROLES) }, async (request) => {
+  app.get("/branches", { preHandler: requireRoles(...READ_ROLES) }, async (request, reply) => {
     const query = ListQuerySchema.parse(request.query);
-    const page = await repos.branches.list(query);
+    const branchId = await scopedBranchId(request, reply, query.branchId);
+    if (branchId === null) return;
+    const page = await repos.branches.list({ ...query, branchId });
     return { data: page.data, pagination: { page: page.page, pageSize: page.pageSize, total: page.total } };
   });
 
@@ -59,6 +62,7 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
       latitude: payload.latitude ?? null,
       longitude: payload.longitude ?? null,
     });
+    await audit(repos, request, "BRANCH_CREATED", "Branch", branch.id);
     return reply.code(201).send({ data: branch });
   });
 
@@ -66,6 +70,7 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     const { id } = IdParamsSchema.parse(request.params);
     const branch = await repos.branches.getById(id);
     if (!branch) return notFound(reply, "Branch");
+    if (!canAccessBranch(request.user!, branch.id)) return forbidBranch(reply);
     return { data: branch };
   });
 
@@ -74,13 +79,16 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     const payload = BranchUpdateSchema.parse(request.body);
     const branch = await repos.branches.update(id, payload);
     if (!branch) return notFound(reply, "Branch");
+    await audit(repos, request, "BRANCH_UPDATED", "Branch", branch.id);
     return { data: branch };
   });
 
   // --- Instructors --------------------------------------------------------
-  app.get("/instructors", { preHandler: requireRoles(...READ_ROLES) }, async (request) => {
+  app.get("/instructors", { preHandler: requireRoles(...READ_ROLES) }, async (request, reply) => {
     const query = ListQuerySchema.parse(request.query);
-    const page = await repos.instructors.list(query);
+    const branchId = await scopedBranchId(request, reply, query.branchId);
+    if (branchId === null) return;
+    const page = await repos.instructors.list({ ...query, branchId });
     return { data: page.data, pagination: { page: page.page, pageSize: page.pageSize, total: page.total } };
   });
 
@@ -98,6 +106,7 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
         licenceNumber: payload.licenceNumber,
         licenceExpiry: payload.licenceExpiry,
       });
+      await audit(repos, request, "INSTRUCTOR_CREATED", "Instructor", instructor.id);
       return reply.code(201).send({ data: instructor });
     } catch (error) {
       if (await conflict(reply, error)) return;
@@ -109,6 +118,7 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     const { id } = IdParamsSchema.parse(request.params);
     const instructor = await repos.instructors.getById(id);
     if (!instructor) return notFound(reply, "Instructor");
+    if (!canAccessBranch(request.user!, instructor.branchId)) return forbidBranch(reply);
     return { data: instructor };
   });
 
@@ -120,13 +130,16 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     if (!canAccessBranch(request.user!, existing.branchId)) return forbidBranch(reply);
     if (payload.branchId && !canAccessBranch(request.user!, payload.branchId)) return forbidBranch(reply);
     const instructor = await repos.instructors.update(id, payload);
+    await audit(repos, request, "INSTRUCTOR_UPDATED", "Instructor", id);
     return { data: instructor };
   });
 
   // --- Students -----------------------------------------------------------
-  app.get("/students", { preHandler: requireRoles(...READ_ROLES) }, async (request) => {
+  app.get("/students", { preHandler: requireRoles(...READ_ROLES) }, async (request, reply) => {
     const query = ListQuerySchema.parse(request.query);
-    const page = await repos.students.list(query);
+    const branchId = await scopedBranchId(request, reply, query.branchId);
+    if (branchId === null) return;
+    const page = await repos.students.list({ ...query, branchId });
     return { data: page.data, pagination: { page: page.page, pageSize: page.pageSize, total: page.total } };
   });
 
@@ -136,6 +149,7 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     const branch = await repos.branches.getById(payload.branchId);
     if (!branch) return notFound(reply, "Branch");
     const student = await repos.students.create(payload);
+    await audit(repos, request, "STUDENT_CREATED", "Student", student.id);
     return reply.code(201).send({ data: student });
   });
 
@@ -143,6 +157,7 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     const { id } = IdParamsSchema.parse(request.params);
     const student = await repos.students.getById(id);
     if (!student) return notFound(reply, "Student");
+    if (!canAccessBranch(request.user!, student.branchId)) return forbidBranch(reply);
     return { data: student };
   });
 
@@ -154,13 +169,16 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     if (!canAccessBranch(request.user!, existing.branchId)) return forbidBranch(reply);
     if (payload.branchId && !canAccessBranch(request.user!, payload.branchId)) return forbidBranch(reply);
     const student = await repos.students.update(id, payload);
+    await audit(repos, request, "STUDENT_UPDATED", "Student", id);
     return { data: student };
   });
 
   // --- Vehicles -----------------------------------------------------------
-  app.get("/vehicles", { preHandler: requireRoles(...READ_ROLES) }, async (request) => {
+  app.get("/vehicles", { preHandler: requireRoles(...READ_ROLES) }, async (request, reply) => {
     const query = ListQuerySchema.parse(request.query);
-    const page = await repos.vehicles.list(query);
+    const branchId = await scopedBranchId(request, reply, query.branchId);
+    if (branchId === null) return;
+    const page = await repos.vehicles.list({ ...query, branchId });
     return { data: page.data, pagination: { page: page.page, pageSize: page.pageSize, total: page.total } };
   });
 
@@ -171,6 +189,7 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     if (!branch) return notFound(reply, "Branch");
     try {
       const vehicle = await repos.vehicles.create(payload);
+      await audit(repos, request, "VEHICLE_CREATED", "Vehicle", vehicle.id);
       return reply.code(201).send({ data: vehicle });
     } catch (error) {
       if (await conflict(reply, error)) return;
@@ -182,6 +201,7 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     const { id } = IdParamsSchema.parse(request.params);
     const vehicle = await repos.vehicles.getById(id);
     if (!vehicle) return notFound(reply, "Vehicle");
+    if (!canAccessBranch(request.user!, vehicle.branchId)) return forbidBranch(reply);
     return { data: vehicle };
   });
 
@@ -194,6 +214,7 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     if (payload.branchId && !canAccessBranch(request.user!, payload.branchId)) return forbidBranch(reply);
     try {
       const vehicle = await repos.vehicles.update(id, payload);
+      await audit(repos, request, "VEHICLE_UPDATED", "Vehicle", id);
       return { data: vehicle };
     } catch (error) {
       if (await conflict(reply, error)) return;
@@ -217,6 +238,7 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
       includesSimulator: payload.includesSimulator,
       includesClassroom: payload.includesClassroom,
     });
+    await audit(repos, request, "COURSE_CREATED", "Course", course.id);
     return reply.code(201).send({ data: course });
   });
 
@@ -232,13 +254,21 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     const payload = CourseUpdateSchema.parse(request.body);
     const course = await repos.courses.update(id, payload);
     if (!course) return notFound(reply, "Course");
+    await audit(repos, request, "COURSE_UPDATED", "Course", course.id);
     return { data: course };
   });
 
   // --- Enrolments ---------------------------------------------------------
-  app.get("/enrolments", { preHandler: requireRoles(...READ_ROLES) }, async (request) => {
+  app.get("/enrolments", { preHandler: requireRoles(...READ_ROLES) }, async (request, reply) => {
     const query = ListQuerySchema.parse(request.query);
-    const page = await repos.enrolments.list(query);
+    const branchId = await scopedBranchId(request, reply, query.branchId);
+    if (branchId === null) return;
+    if (query.studentId) {
+      const student = await repos.students.getById(query.studentId);
+      if (!student) return notFound(reply, "Student");
+      if (!canAccessBranch(request.user!, student.branchId)) return forbidBranch(reply);
+    }
+    const page = await repos.enrolments.list({ ...query, branchId });
     return { data: page.data, pagination: { page: page.page, pageSize: page.pageSize, total: page.total } };
   });
 
@@ -250,6 +280,7 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     const course = await repos.courses.getById(payload.courseId);
     if (!course) return notFound(reply, "Course");
     const enrolment = await repos.enrolments.create(payload);
+    await audit(repos, request, "ENROLMENT_CREATED", "Enrolment", enrolment.id);
     return reply.code(201).send({ data: enrolment });
   });
 }

@@ -23,6 +23,7 @@ export interface UserRecord {
   passwordHash: string | null;
   role: UserRole;
   isActive: boolean;
+  tokenVersion: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -30,9 +31,21 @@ export interface UserRecord {
 export interface RefreshTokenRecord {
   id: string;
   userId: string;
+  familyId: string;
+  replacedById: string | null;
   tokenHash: string;
   expiresAt: string;
   revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface AuditLogRecord {
+  id: string;
+  userId: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  metadata: Record<string, unknown> | null;
   createdAt: string;
 }
 
@@ -105,6 +118,9 @@ export interface LessonRecord {
   plannedKm: number | null;
   status: LessonStatus;
   checkInCode: string;
+  checkInExpiresAt: string;
+  checkInAttempts: number;
+  checkInLockedUntil: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -159,12 +175,27 @@ export interface UserRepository {
     passwordHash: string;
     role: UserRole;
   }): Promise<UserRecord>;
+  /** Sets a new password hash and bumps tokenVersion (invalidates access tokens). */
+  updatePassword(id: string, passwordHash: string): Promise<UserRecord | null>;
 }
 
 export interface RefreshTokenRepository {
-  create(input: { userId: string; tokenHash: string; expiresAt: Date }): Promise<RefreshTokenRecord>;
+  create(input: { userId: string; tokenHash: string; expiresAt: Date; familyId?: string }): Promise<RefreshTokenRecord>;
   findByHash(tokenHash: string): Promise<RefreshTokenRecord | null>;
-  revoke(id: string): Promise<void>;
+  revoke(id: string, replacedById?: string): Promise<void>;
+  revokeFamily(familyId: string): Promise<void>;
+  revokeAllForUser(userId: string): Promise<void>;
+}
+
+export interface AuditLogRepository {
+  create(input: {
+    userId: string | null;
+    action: string;
+    entityType: string;
+    entityId?: string | null;
+    metadata?: Record<string, unknown> | null;
+  }): Promise<AuditLogRecord>;
+  list(limit?: number): Promise<AuditLogRecord[]>;
 }
 
 export interface BranchRepository {
@@ -255,6 +286,9 @@ export interface LessonRepository {
       endsAt: string;
       plannedKm: number | null;
       status: LessonStatus;
+      checkInExpiresAt: string;
+      checkInAttempts: number;
+      checkInLockedUntil: string | null;
     }>,
   ): Promise<LessonRecord | null>;
   findOverlapping(input: {
@@ -283,6 +317,10 @@ export interface LessonSessionRepository {
   update(id: string, input: Partial<Omit<LessonSessionRecord, "id" | "createdAt">>): Promise<LessonSessionRecord | null>;
   addGpsPoints(sessionId: string, points: GpsPointInput[]): Promise<{ inserted: number; duplicates: number }>;
   listGpsPoints(sessionId: string): Promise<GpsPointRecord[]>;
+  countGpsPoints(sessionId: string): Promise<number>;
+  getLastGpsPoint(sessionId: string): Promise<GpsPointRecord | null>;
+  /** Deletes raw GPS points older than the cutoff (retention job). */
+  deleteGpsPointsBefore(cutoffIso: string): Promise<number>;
 }
 
 export interface Repositories {
@@ -296,6 +334,7 @@ export interface Repositories {
   enrolments: EnrolmentRepository;
   lessons: LessonRepository;
   lessonSessions: LessonSessionRepository;
+  auditLogs: AuditLogRepository;
   /** "prisma" in production wiring, "memory" for local dev/tests. */
   kind: "prisma" | "memory";
   /** Readiness probe used by GET /api/ready. */

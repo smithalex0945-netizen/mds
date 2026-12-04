@@ -124,7 +124,7 @@ The API is a separate Fastify service (the Next.js dashboard and Expo app are cl
 
 **Stage 1** switched the API to Fastify and proved GPS processing. **Stage 2** adds real auth and core domain APIs:
 
-- Auth: scrypt password hashing, HS256 JWT access tokens, rotating opaque refresh tokens (only SHA-256 hashes stored), RBAC roles `OWNER`, `BRANCH_MANAGER`, `FRONT_DESK`, `INSTRUCTOR`, `STUDENT`, with branch scoping for branch-bound roles. `JWT_SECRET` is required in production; demo seed users exist only when `SEED_DEMO_USERS=true` outside production.
+- Auth: scrypt password hashing (N=2^17 for new hashes), HS256 JWT access tokens with issuer/audience/key-id and per-user token versioning, rotating opaque refresh tokens (only SHA-256 hashes stored; reuse revokes the token family), password change endpoint, RBAC roles `OWNER`, `BRANCH_MANAGER`, `FRONT_DESK`, `INSTRUCTOR`, `STUDENT`, with branch scoping on reads and writes for branch-bound roles. The web dashboard uses an httpOnly refresh cookie with CSRF checks and memory-only access tokens; mobile keeps tokens in SecureStore. `JWT_SECRET` is required in production; demo seed users exist only when `SEED_DEMO_USERS=true` outside production. OWNER MFA and password-reset delivery remain pre-production follow-ups.
 - Core CRUD with pagination/filtering for branches, instructors, students, vehicles, and courses, plus enrolments.
 - Repositories: Prisma/Postgres when `DATABASE_URL` is set (run `prisma generate` and migrations first), in-memory otherwise for local development and tests.
 

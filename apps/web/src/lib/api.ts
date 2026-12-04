@@ -2,6 +2,14 @@ import type { LessonStatus, UserRole } from "@mds/shared";
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api";
 
+if (
+  process.env.NODE_ENV === "production" &&
+  process.env.NEXT_PUBLIC_API_BASE_URL &&
+  !API_BASE_URL.startsWith("https://")
+) {
+  throw new Error("NEXT_PUBLIC_API_BASE_URL must use https:// in production");
+}
+
 export interface AuthUser {
   id: string;
   name?: string;
@@ -78,7 +86,9 @@ export interface Lesson {
   endsAt: string;
   plannedKm: number | null;
   status: LessonStatus;
-  checkInCode: string;
+  /** Staff-only; null for instructor-role reads. */
+  checkInCode: string | null;
+  checkInExpiresAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -125,18 +135,19 @@ export interface PageResult<T> {
 
 interface TokenPair {
   accessToken: string;
-  refreshToken: string;
   user: AuthUser;
 }
 
-const ACCESS_KEY = "mds.accessToken";
-const REFRESH_KEY = "mds.refreshToken";
+// Access tokens live in memory only; the refresh token is an httpOnly
+// cookie set by the API and never touches web storage. Only the
+// non-sensitive user profile is kept in sessionStorage for reloads.
+let accessTokenInMemory: string | null = null;
 const USER_KEY = "mds.user";
 
 export function getStoredUser(): AuthUser | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(USER_KEY);
+    const raw = window.sessionStorage.getItem(USER_KEY);
     return raw ? (JSON.parse(raw) as AuthUser) : null;
   } catch {
     return null;
@@ -144,16 +155,23 @@ export function getStoredUser(): AuthUser | null {
 }
 
 function storeTokens(tokens: TokenPair): void {
-  window.localStorage.setItem(ACCESS_KEY, tokens.accessToken);
-  window.localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
-  window.localStorage.setItem(USER_KEY, JSON.stringify(tokens.user));
+  accessTokenInMemory = tokens.accessToken;
+  window.sessionStorage.setItem(USER_KEY, JSON.stringify(tokens.user));
+  // Clean up any pre-cookie-flow tokens left in localStorage.
+  window.localStorage.removeItem("mds.accessToken");
+  window.localStorage.removeItem("mds.refreshToken");
+  window.localStorage.removeItem(USER_KEY);
 }
 
 export function clearTokens(): void {
-  window.localStorage.removeItem(ACCESS_KEY);
-  window.localStorage.removeItem(REFRESH_KEY);
+  accessTokenInMemory = null;
+  window.sessionStorage.removeItem(USER_KEY);
+  window.localStorage.removeItem("mds.accessToken");
+  window.localStorage.removeItem("mds.refreshToken");
   window.localStorage.removeItem(USER_KEY);
 }
+
+const WEB_HEADERS = { "x-mds-client": "web" };
 
 export class ApiError extends Error {
   status: number;
@@ -178,12 +196,11 @@ async function parseError(response: Response): Promise<ApiError> {
 }
 
 async function refreshTokens(): Promise<boolean> {
-  const refreshToken = window.localStorage.getItem(REFRESH_KEY);
-  if (!refreshToken) return false;
   const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken }),
+    credentials: "include",
+    headers: { "Content-Type": "application/json", ...WEB_HEADERS },
+    body: JSON.stringify({}),
   });
   if (!response.ok) {
     clearTokens();
@@ -194,11 +211,17 @@ async function refreshTokens(): Promise<boolean> {
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
-  const accessToken = window.localStorage.getItem(ACCESS_KEY);
+  if (!accessTokenInMemory && retry) {
+    // Page reload: mint a fresh access token from the refresh cookie.
+    await refreshTokens();
+  }
+  const accessToken = accessTokenInMemory;
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      ...WEB_HEADERS,
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...(init.headers ?? {}),
     },
@@ -213,7 +236,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, retry = 
 export async function login(email: string, password: string): Promise<AuthUser> {
   const response = await fetch(`${API_BASE_URL}/auth/login`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    headers: { "Content-Type": "application/json", ...WEB_HEADERS },
     body: JSON.stringify({ email, password }),
   });
   if (!response.ok) throw await parseError(response);
@@ -223,15 +247,13 @@ export async function login(email: string, password: string): Promise<AuthUser> 
 }
 
 export async function logout(): Promise<void> {
-  const refreshToken = window.localStorage.getItem(REFRESH_KEY);
   try {
-    if (refreshToken) {
-      await fetch(`${API_BASE_URL}/auth/logout`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken }),
-      });
-    }
+    await fetch(`${API_BASE_URL}/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", ...WEB_HEADERS },
+      body: JSON.stringify({}),
+    });
   } finally {
     clearTokens();
   }

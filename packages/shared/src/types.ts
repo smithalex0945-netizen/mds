@@ -27,6 +27,9 @@ export interface GpsProcessingOptions {
   plannedDurationSeconds?: number;
   plannedKm?: number;
   odometerDistanceKm?: number;
+  /** Reject points outside this ISO timestamp window (session/lesson bound). */
+  windowStartIso?: string;
+  windowEndIso?: string;
 }
 
 export type GpsExceptionCode =
@@ -39,7 +42,8 @@ export type GpsExceptionCode =
   | "MISSING_STUDENT_CHECKIN"
   | "MISSING_STUDENT_CONFIRMATION"
   | "SHORT_LESSON"
-  | "ODOMETER_MISMATCH";
+  | "ODOMETER_MISMATCH"
+  | "TIMESTAMP_OUT_OF_WINDOW";
 
 export interface GpsProcessingResult {
   acceptedPoints: GpsPointInput[];

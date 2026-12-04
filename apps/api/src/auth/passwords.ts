@@ -1,17 +1,30 @@
 import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 
-const SCRYPT_N = 16384;
+// OWASP-aligned scrypt work factor for new hashes. Existing hashes with
+// weaker parameters still verify (within strict bounds) so logins keep
+// working; password changes rehash at the current strength.
+const SCRYPT_N = 131072;
 const SCRYPT_R = 8;
 const SCRYPT_P = 1;
 const KEY_LENGTH = 64;
+const SCRYPT_MAXMEM = 256 * 1024 * 1024;
+
+const MIN_N = 16384;
+const MAX_N = 262144;
+const MAX_R = 16;
+const MAX_P = 4;
 
 function scryptAsync(password: string, salt: Buffer, keyLength: number, options: ScryptOptions): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    scrypt(password, salt, keyLength, options, (error, derivedKey) => {
+    scrypt(password, salt, keyLength, { ...options, maxmem: SCRYPT_MAXMEM }, (error, derivedKey) => {
       if (error) reject(error);
       else resolve(derivedKey);
     });
   });
+}
+
+function isPowerOfTwo(value: number): boolean {
+  return value > 0 && (value & (value - 1)) === 0;
 }
 
 /**
@@ -37,16 +50,34 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const saltB64 = parts[4];
   const hashB64 = parts[5];
   if (!nRaw || !rRaw || !pRaw || !saltB64 || !hashB64) return false;
+  const n = Number(nRaw);
+  const r = Number(rRaw);
+  const p = Number(pRaw);
+  // Reject out-of-bounds stored parameters so a corrupted/hostile record
+  // cannot force extreme CPU/memory use during verification.
+  if (!Number.isInteger(n) || !isPowerOfTwo(n) || n < MIN_N || n > MAX_N) return false;
+  if (!Number.isInteger(r) || r < 1 || r > MAX_R) return false;
+  if (!Number.isInteger(p) || p < 1 || p > MAX_P) return false;
+  const salt = Buffer.from(saltB64, "base64");
   const expected = Buffer.from(hashB64, "base64");
-  if (expected.length === 0) return false;
+  if (salt.length < 8 || salt.length > 64 || expected.length < 32 || expected.length > 128) return false;
   try {
-    const derived = await scryptAsync(password, Buffer.from(saltB64, "base64"), expected.length, {
-      N: Number(nRaw),
-      r: Number(rRaw),
-      p: Number(pRaw),
-    });
+    const derived = await scryptAsync(password, salt, expected.length, { N: n, r, p });
     return derived.length === expected.length && timingSafeEqual(derived, expected);
   } catch {
     return false;
   }
+}
+
+let dummyHashPromise: Promise<string> | null = null;
+
+/**
+ * Runs a full scrypt verification against a dummy hash so login timing does
+ * not reveal whether an account exists.
+ */
+export async function verifyDummyPassword(password: string): Promise<false> {
+  dummyHashPromise ??= hashPassword("mds-dummy-password-for-timing-equalisation");
+  const dummyHash = await dummyHashPromise;
+  await verifyPassword(password, dummyHash);
+  return false;
 }

@@ -2,8 +2,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { LessonCreateSchema, LessonStatusSchema, LessonUpdateSchema, PaginationQuerySchema } from "@mds/shared";
 import type { LessonStatus } from "@mds/shared";
-import { canAccessBranch, forbidBranch, requireRoles } from "../plugins/auth";
+import { canAccessBranch, forbidBranch, requireRoles, scopedBranchId } from "../plugins/auth";
 import type { LessonRecord, Repositories } from "../repositories/types";
+import { audit } from "../services/audit";
 
 const READ_ROLES = ["OWNER", "BRANCH_MANAGER", "FRONT_DESK", "INSTRUCTOR"] as const;
 const WRITE_ROLES = ["OWNER", "BRANCH_MANAGER", "FRONT_DESK"] as const;
@@ -37,6 +38,23 @@ async function badRequest(reply: FastifyReply, message: string): Promise<void> {
 
 async function conflict(reply: FastifyReply, message: string): Promise<void> {
   await reply.code(409).send({ error: "CONFLICT", message });
+}
+
+const STAFF_ROLES = new Set(["OWNER", "BRANCH_MANAGER", "FRONT_DESK"]);
+
+/**
+ * Serializes a lesson for API clients. The student check-in code is a
+ * student-presence proof, so it is visible to staff roles only — never to
+ * the instructor who must receive it from the student.
+ */
+function lessonView(lesson: LessonRecord, role: string) {
+  const staff = STAFF_ROLES.has(role);
+  return {
+    ...lesson,
+    checkInCode: staff ? lesson.checkInCode : null,
+    checkInAttempts: staff ? lesson.checkInAttempts : undefined,
+    checkInLockedUntil: staff ? lesson.checkInLockedUntil : undefined,
+  };
 }
 
 /** Instructors may read only their own lessons; other read roles use branch scoping. */
@@ -98,7 +116,7 @@ async function checkConflicts(
   if (overlaps.length === 0) return true;
   const clash = overlaps[0]!;
   const who = clash.instructorId === input.instructorId ? "Instructor" : "Vehicle";
-  await conflict(reply, `${who} already has a lesson overlapping this time (${clash.id})`);
+  await conflict(reply, `${who} already has a lesson overlapping this time`);
   return false;
 }
 
@@ -110,12 +128,17 @@ export function registerLessonRoutes(app: FastifyInstance, repos: Repositories):
       const instructor = await repos.instructors.findByUserId(user.id);
       if (!instructor) return { data: [], pagination: { page: query.page, pageSize: query.pageSize, total: 0 } };
       query.instructorId = instructor.id;
-    } else if (user.role !== "OWNER") {
-      if (query.branchId && !canAccessBranch(user, query.branchId)) return forbidBranch(reply);
-      query.branchId = user.branchId ?? query.branchId;
+      query.branchId = instructor.branchId;
+    } else {
+      const branchId = await scopedBranchId(request, reply, query.branchId);
+      if (branchId === null) return;
+      query.branchId = branchId;
     }
     const page = await repos.lessons.list(query);
-    return { data: page.data, pagination: { page: page.page, pageSize: page.pageSize, total: page.total } };
+    return {
+      data: page.data.map((lesson) => lessonView(lesson, user.role)),
+      pagination: { page: page.page, pageSize: page.pageSize, total: page.total },
+    };
   });
 
   app.post("/lessons", { preHandler: requireRoles(...WRITE_ROLES) }, async (request, reply) => {
@@ -124,7 +147,8 @@ export function registerLessonRoutes(app: FastifyInstance, repos: Repositories):
     if (!(await validateLessonEntities(repos, reply, payload))) return;
     if (!(await checkConflicts(repos, reply, payload))) return;
     const lesson = await repos.lessons.create(payload);
-    return reply.code(201).send({ data: lesson });
+    await audit(repos, request, "LESSON_CREATED", "Lesson", lesson.id);
+    return reply.code(201).send({ data: lessonView(lesson, request.user!.role) });
   });
 
   app.get("/lessons/:id", { preHandler: requireRoles(...READ_ROLES) }, async (request, reply) => {
@@ -133,7 +157,7 @@ export function registerLessonRoutes(app: FastifyInstance, repos: Repositories):
     if (!lesson) return notFound(reply, "Lesson");
     if (!canAccessBranch(request.user!, lesson.branchId)) return forbidBranch(reply);
     if (!(await instructorOwnsLesson(repos, request, lesson))) return forbidBranch(reply);
-    return { data: lesson };
+    return { data: lessonView(lesson, request.user!.role) };
   });
 
   app.patch("/lessons/:id", { preHandler: requireRoles(...WRITE_ROLES) }, async (request, reply) => {
@@ -174,6 +198,7 @@ export function registerLessonRoutes(app: FastifyInstance, repos: Repositories):
     }
 
     const lesson = await repos.lessons.update(id, payload);
-    return { data: lesson };
+    await audit(repos, request, "LESSON_UPDATED", "Lesson", id, { status: payload.status ?? existing.status });
+    return { data: lesson ? lessonView(lesson, request.user!.role) : lesson };
   });
 }

@@ -50,6 +50,9 @@ export function processGpsPoints(
     return Date.parse(a.timestamp) - Date.parse(b.timestamp);
   });
 
+  const windowStartMs = options.windowStartIso ? Date.parse(options.windowStartIso) : undefined;
+  const windowEndMs = options.windowEndIso ? Date.parse(options.windowEndIso) : undefined;
+
   let distanceMeters = 0;
   let mockCount = 0;
   let poorAccuracyCount = 0;
@@ -63,6 +66,17 @@ export function processGpsPoints(
       continue;
     }
     seenSeq.add(point.seq);
+
+    const pointMs = Date.parse(point.timestamp);
+    if (
+      !Number.isFinite(pointMs) ||
+      (windowStartMs !== undefined && pointMs < windowStartMs) ||
+      (windowEndMs !== undefined && pointMs > windowEndMs)
+    ) {
+      rejectedPoints.push(point);
+      addException(exceptions, "TIMESTAMP_OUT_OF_WINDOW");
+      continue;
+    }
 
     if (point.isMock) {
       mockCount += 1;
@@ -95,6 +109,16 @@ export function processGpsPoints(
     if (elapsed > 0) {
       const impliedSpeedKmh = (segmentMeters / elapsed) * 3.6;
       if (impliedSpeedKmh > maxPlausibleSpeedKmh) {
+        impossibleSpeedCount += 1;
+        rejectedPoints.push(point);
+        addException(exceptions, "IMPOSSIBLE_SPEED");
+        continue;
+      }
+    } else {
+      // Zero/negative elapsed time cannot justify movement beyond GPS noise:
+      // reject teleports instead of accumulating their distance.
+      const noiseRadius = Math.max(stationaryRadiusMeters, point.accuracyMeters ?? 0, anchor.accuracyMeters ?? 0);
+      if (segmentMeters > noiseRadius) {
         impossibleSpeedCount += 1;
         rejectedPoints.push(point);
         addException(exceptions, "IMPOSSIBLE_SPEED");

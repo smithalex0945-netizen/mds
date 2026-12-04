@@ -72,7 +72,8 @@ test("health is liveness-only and ready reports repository state", async () => {
   const ready = await app.inject({ method: "GET", url: "/api/ready" });
   assert.equal(ready.statusCode, 200, ready.body);
   assert.equal(ready.json().status, "ready");
-  assert.equal(ready.json().repositories, "memory");
+  assert.equal(ready.json().repositories, undefined);
+  assert.equal(ready.json().database, undefined);
   await app.close();
 });
 

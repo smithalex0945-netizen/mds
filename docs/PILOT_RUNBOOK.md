@@ -204,10 +204,14 @@ Pass criteria for the pilot gate:
 - GPS tracking is lesson-only. The instructor app starts tracking after API session creation and stops at lesson end.
 - Student check-in is required before a session starts. Student confirmation/dispute state is stored with the session summary.
 - Mock-location points are flagged and excluded from distance calculation by the shared GPS processor.
-- Refresh tokens are stored only as hashes and rotate on refresh. Access tokens are short-lived JWTs.
-- Branch-bound roles are scoped to their branch; instructors can write only their own lesson sessions.
+- Refresh tokens are stored only as hashes, rotate on refresh, and reuse of a rotated token revokes its whole family. Access tokens are short-lived JWTs checked against the current user record and token version on every request, so deactivation and password changes take effect immediately.
+- The web dashboard keeps its refresh token in an httpOnly cookie (SameSite + custom-header/origin CSRF check) and its access token in memory only. The mobile app keeps tokens in SecureStore.
+- Branch-bound roles are scoped to their branch on reads and writes; instructors can read/write only their own lessons and sessions.
+- Student check-in codes are visible to staff roles only, expire with the lesson window, and lock after repeated failures.
+- Auth events, writes, session start/end, confirmations, disputes, and GPS exceptions are written to the audit log.
 - Do not put real student, instructor, vehicle, or location data into demo seeds, screenshots, or test fixtures.
-- Define retention before a real pilot: how long raw GPS points are kept, who can view live locations, how disputes are resolved, and how records are exported/deleted on request.
+- Retention: raw GPS points are kept for `GPS_RETENTION_DAYS` (default 90). Run the deletion job (`deleteGpsPointsBefore` with cutoff = now − retention) on a schedule in the deployment environment, keep session summaries/trust scores for dispute history, and record deletions in the audit log. Confirm the retention period with the school before a real pilot.
+- MFA for OWNER accounts is not implemented yet; treat it as a pre-production requirement alongside password-reset delivery (email/SMS) before opening owner access beyond the pilot team.
 - Production secrets belong in the deployment secret store. Rotate `JWT_SECRET` and database credentials if they are exposed.
 
 ## Deployment checklist
@@ -217,7 +221,7 @@ Pass criteria for the pilot gate:
 - Run `npm run db:generate`, `npm run db:migrate:deploy`, then `npm run db:seed` with pilot seed variables set.
 - Confirm `GET /api/health` returns `status: ok` and `GET /api/ready` returns `status: ready`.
 - Point dashboard `NEXT_PUBLIC_API_BASE_URL` and mobile `EXPO_PUBLIC_API_URL` at the deployed API.
-- Put the API behind HTTPS. Set `TRUST_PROXY=true` only when the proxy is trusted and forwards client IP correctly.
+- Put the API behind HTTPS. Production config rejects plain-HTTP requests and non-HTTPS CORS origins. Set `TRUST_PROXY=true` only when the proxy is trusted and forwards client IP and scheme correctly. Point dashboard/mobile API URLs at `https://` endpoints.
 - Run the GPS field-test protocol on the actual pilot phone before expanding beyond shadow mode.
 - Start with shadow mode: compare app records with the school's existing lesson records before using MDS as the source of truth.
 - Keep a rollback plan: previous API build, database backup before migration, and a manual lesson-record fallback during the pilot.

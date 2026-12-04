@@ -103,7 +103,7 @@ test("instructor create provisions a login-capable user", async () => {
     payload: {
       name: "New Instructor",
       email: "new-instructor@demo.mds",
-      password: "new-instructor-password",
+      password: "NewInstructor123",
       branchId: "branch-demo-1",
     },
   });
@@ -112,7 +112,7 @@ test("instructor create provisions a login-capable user", async () => {
   const login = await app.inject({
     method: "POST",
     url: "/api/auth/login",
-    payload: { email: "new-instructor@demo.mds", password: "new-instructor-password" },
+    payload: { email: "new-instructor@demo.mds", password: "NewInstructor123" },
   });
   assert.equal(login.statusCode, 200);
   assert.equal(login.json().user.role, "INSTRUCTOR");

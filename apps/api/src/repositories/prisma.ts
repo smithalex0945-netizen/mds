@@ -1,5 +1,7 @@
+import { randomInt, randomUUID } from "node:crypto";
 import {
   ConflictError,
+  type AuditLogRecord,
   type BranchRecord,
   type CourseRecord,
   type EnrolmentRecord,
@@ -26,7 +28,8 @@ interface Delegate<Row> {
   create(args: Record<string, unknown>): Promise<Row>;
   update(args: Record<string, unknown>): Promise<Row>;
   count(args?: Record<string, unknown>): Promise<number>;
-  deleteMany(args?: Record<string, unknown>): Promise<unknown>;
+  deleteMany(args?: Record<string, unknown>): Promise<{ count: number }>;
+  updateMany(args?: Record<string, unknown>): Promise<{ count: number }>;
 }
 
 interface PrismaLike {
@@ -44,6 +47,7 @@ interface PrismaLike {
   gpsPoint: Delegate<Record<string, unknown>>;
   lessonSkill: Delegate<Record<string, unknown>>;
   sessionException: Delegate<Record<string, unknown>>;
+  auditLog: Delegate<Record<string, unknown>>;
 }
 
 const iso = (value: unknown): string =>
@@ -62,6 +66,7 @@ function toUser(row: Record<string, unknown>): UserRecord {
     passwordHash: strOrNull(row.passwordHash),
     role: row.role as UserRecord["role"],
     isActive: Boolean(row.isActive),
+    tokenVersion: Number(row.tokenVersion ?? 1),
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
   };
@@ -141,9 +146,23 @@ function toRefreshToken(row: Record<string, unknown>): RefreshTokenRecord {
   return {
     id: String(row.id),
     userId: String(row.userId),
+    familyId: String(row.familyId ?? row.id),
+    replacedById: strOrNull(row.replacedById),
     tokenHash: String(row.tokenHash),
     expiresAt: iso(row.expiresAt),
     revokedAt: isoOrNull(row.revokedAt),
+    createdAt: iso(row.createdAt),
+  };
+}
+
+function toAuditLog(row: Record<string, unknown>): AuditLogRecord {
+  return {
+    id: String(row.id),
+    userId: strOrNull(row.userId),
+    action: String(row.action),
+    entityType: String(row.entityType),
+    entityId: strOrNull(row.entityId),
+    metadata: (row.metadata as Record<string, unknown> | null) ?? null,
     createdAt: iso(row.createdAt),
   };
 }
@@ -161,6 +180,9 @@ function toLesson(row: Record<string, unknown>): LessonRecord {
     plannedKm: numOrNull(row.plannedKm),
     status: row.status === "ACTIVE" ? "IN_PROGRESS" : (row.status as LessonRecord["status"]),
     checkInCode: String(row.checkInCode ?? ""),
+    checkInExpiresAt: iso(row.checkInExpiresAt ?? row.endsAt),
+    checkInAttempts: Number(row.checkInAttempts ?? 0),
+    checkInLockedUntil: isoOrNull(row.checkInLockedUntil),
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
   };
@@ -281,12 +303,27 @@ export async function createPrismaRepositories(): Promise<Repositories> {
           throw error;
         }
       },
+      async updatePassword(id, passwordHash) {
+        const existing = await prisma.user.findUnique({ where: { id } });
+        if (!existing) return null;
+        return toUser(
+          await prisma.user.update({
+            where: { id },
+            data: { passwordHash, tokenVersion: { increment: 1 } },
+          }),
+        );
+      },
     },
     refreshTokens: {
       async create(input) {
         return toRefreshToken(
           await prisma.refreshToken.create({
-            data: { userId: input.userId, tokenHash: input.tokenHash, expiresAt: input.expiresAt },
+            data: {
+              userId: input.userId,
+              familyId: input.familyId ?? randomUUID(),
+              tokenHash: input.tokenHash,
+              expiresAt: input.expiresAt,
+            },
           }),
         );
       },
@@ -294,13 +331,49 @@ export async function createPrismaRepositories(): Promise<Repositories> {
         const row = await prisma.refreshToken.findUnique({ where: { tokenHash } });
         return row ? toRefreshToken(row) : null;
       },
-      async revoke(id) {
-        await prisma.refreshToken.update({ where: { id }, data: { revokedAt: new Date() } });
+      async revoke(id, replacedById) {
+        await prisma.refreshToken.update({
+          where: { id },
+          data: { revokedAt: new Date(), ...(replacedById ? { replacedById } : {}) },
+        });
+      },
+      async revokeFamily(familyId) {
+        await prisma.refreshToken.updateMany({
+          where: { familyId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      },
+      async revokeAllForUser(userId) {
+        await prisma.refreshToken.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      },
+    },
+    auditLogs: {
+      async create(input) {
+        return toAuditLog(
+          await prisma.auditLog.create({
+            data: {
+              userId: input.userId,
+              action: input.action,
+              entityType: input.entityType,
+              entityId: input.entityId ?? null,
+              metadata: input.metadata ?? null,
+            },
+          }),
+        );
+      },
+      async list(limit = 100) {
+        const rows = await prisma.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: limit });
+        return rows.map(toAuditLog).reverse();
       },
     },
     branches: {
       async list(query) {
-        const where = query.search ? { name: { contains: query.search, mode: "insensitive" } } : {};
+        const where: Record<string, unknown> = {};
+        if (query.branchId) where.id = query.branchId;
+        if (query.search) where.name = { contains: query.search, mode: "insensitive" };
         return pageOf(prisma.branch, where, query, toBranch);
       },
       async getById(id) {
@@ -461,7 +534,9 @@ export async function createPrismaRepositories(): Promise<Repositories> {
     },
     enrolments: {
       async list(query) {
-        const where = query.studentId ? { studentId: query.studentId } : {};
+        const where: Record<string, unknown> = {};
+        if (query.studentId) where.studentId = query.studentId;
+        if (query.branchId) where.student = { branchId: query.branchId };
         return pageOf(prisma.studentCourse, where, query, toEnrolment);
       },
       async create(input) {
@@ -500,7 +575,10 @@ export async function createPrismaRepositories(): Promise<Repositories> {
               startsAt: new Date(input.startsAt),
               endsAt: new Date(input.endsAt),
               plannedKm: input.plannedKm ?? null,
-              checkInCode: String(Math.floor(100000 + Math.random() * 900000)),
+              checkInCode: String(randomInt(100000, 1000000)),
+              checkInExpiresAt: new Date(Date.parse(input.endsAt) + 30 * 60_000),
+              checkInAttempts: 0,
+              checkInLockedUntil: null,
             },
           }),
         );
@@ -515,6 +593,14 @@ export async function createPrismaRepositories(): Promise<Repositories> {
               ...input,
               ...(input.startsAt ? { startsAt: new Date(input.startsAt) } : {}),
               ...(input.endsAt ? { endsAt: new Date(input.endsAt) } : {}),
+              ...(input.checkInExpiresAt
+                ? { checkInExpiresAt: new Date(input.checkInExpiresAt) }
+                : input.endsAt
+                  ? { checkInExpiresAt: new Date(Date.parse(input.endsAt) + 30 * 60_000) }
+                  : {}),
+              ...(input.checkInLockedUntil !== undefined
+                ? { checkInLockedUntil: input.checkInLockedUntil ? new Date(input.checkInLockedUntil) : null }
+                : {}),
               ...(input.status ? { status: input.status === "IN_PROGRESS" ? "ACTIVE" : input.status } : {}),
             },
           }),
@@ -635,6 +721,21 @@ export async function createPrismaRepositories(): Promise<Repositories> {
       async listGpsPoints(sessionId) {
         const rows = await prisma.gpsPoint.findMany({ where: { sessionId }, orderBy: { seq: "asc" } });
         return rows.map(toGpsPoint);
+      },
+      async countGpsPoints(sessionId) {
+        return prisma.gpsPoint.count({ where: { sessionId } });
+      },
+      async getLastGpsPoint(sessionId) {
+        const rows = await prisma.gpsPoint.findMany({
+          where: { sessionId },
+          orderBy: [{ seq: "desc" }, { timestamp: "desc" }],
+          take: 1,
+        });
+        return rows[0] ? toGpsPoint(rows[0]) : null;
+      },
+      async deleteGpsPointsBefore(cutoffIso) {
+        const result = await prisma.gpsPoint.deleteMany({ where: { timestamp: { lt: new Date(cutoffIso) } } });
+        return result.count;
       },
     },
   };

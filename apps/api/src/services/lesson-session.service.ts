@@ -28,12 +28,17 @@ export async function summarizeSession(
       ? Math.max(0, session.odometerEndKm - session.odometerStartKm)
       : undefined;
 
+  const windowEndMs = session.endedAt
+    ? Date.parse(session.endedAt) + 15 * 60_000
+    : Date.parse(lesson.endsAt) + 2 * 60 * 60_000;
   const result = processGpsPoints(points, {
     studentCheckedIn: session.studentCheckedIn,
     studentConfirmed: session.status === "COMPLETED" || session.status === "DISPUTED" ? session.studentConfirmed : undefined,
     plannedDurationSeconds,
     plannedKm: lesson.plannedKm ?? undefined,
     odometerDistanceKm,
+    windowStartIso: new Date(Date.parse(session.startedAt) - 5 * 60_000).toISOString(),
+    windowEndIso: new Date(windowEndMs).toISOString(),
   });
 
   const lastPointAt = points.length > 0 ? points[points.length - 1]!.timestamp : null;

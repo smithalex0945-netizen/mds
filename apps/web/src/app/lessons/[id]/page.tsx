@@ -119,7 +119,7 @@ export default function LessonDetailPage() {
             </div>
             <div>
               <dt className="text-slate-500">Student check-in code</dt>
-              <dd className="mt-1 font-mono text-base font-semibold text-slate-950">{lesson.checkInCode}</dd>
+              <dd className="mt-1 font-mono text-base font-semibold text-slate-950">{lesson.checkInCode ?? "Hidden"}</dd>
             </div>
             <div>
               <dt className="text-slate-500">Student</dt>
