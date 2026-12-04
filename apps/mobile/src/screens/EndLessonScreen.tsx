@@ -1,14 +1,30 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { skillOptions, type DemoLesson } from "../demo-lessons";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { EnrichedLesson, LessonSession } from "../api/types";
+import { AppButton, Card, ErrorBanner, Eyebrow, Field, InfoBanner, Subtitle, Title, uiStyles } from "../components/ui";
+import { formatKm, parseOptionalNonNegativeNumber } from "../lib/format";
+import { skillOptions } from "../skills";
 
-interface Props {
-  lesson: DemoLesson;
-  onSave: (skills: string[]) => void;
+export interface EndLessonFormValues {
+  skills: string[];
+  instructorNotes?: string;
+  odometerEndKm?: number;
 }
 
-export function EndLessonScreen({ lesson, onSave }: Props) {
+interface Props {
+  lesson: EnrichedLesson;
+  session: LessonSession;
+  submitting: boolean;
+  error: string;
+  onBack: () => void;
+  onSubmit: (values: EndLessonFormValues) => void;
+}
+
+export function EndLessonScreen({ lesson, session, submitting, error, onBack, onSubmit }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
+  const [notes, setNotes] = useState("");
+  const [odometerEnd, setOdometerEnd] = useState("");
+  const [localError, setLocalError] = useState("");
 
   function toggle(skill: string) {
     setSelected((current) =>
@@ -16,11 +32,32 @@ export function EndLessonScreen({ lesson, onSave }: Props) {
     );
   }
 
+  function submit() {
+    const odometerEndKm = parseOptionalNonNegativeNumber(odometerEnd);
+    if (Number.isNaN(odometerEndKm)) {
+      setLocalError("Odometer end must be a valid number.");
+      return;
+    }
+    if (odometerEndKm !== undefined && session.odometerStartKm !== null && odometerEndKm < session.odometerStartKm) {
+      setLocalError("Odometer end cannot be less than odometer start.");
+      return;
+    }
+    setLocalError("");
+    onSubmit({
+      skills: selected,
+      instructorNotes: notes.trim() ? notes.trim() : undefined,
+      odometerEndKm,
+    });
+  }
+
   return (
-    <View style={styles.container}>
-      <Text style={styles.eyebrow}>End lesson</Text>
-      <Text style={styles.title}>Skills covered</Text>
-      <Text style={styles.subtitle}>{lesson.student} · Select what was practised in this lesson.</Text>
+    <ScrollView style={uiStyles.screen} contentContainerStyle={uiStyles.content} keyboardShouldPersistTaps="handled">
+      <AppButton label="Back to active lesson" tone="secondary" onPress={onBack} />
+      <View style={uiStyles.spacer} />
+      <Eyebrow>End lesson</Eyebrow>
+      <Title>Skills covered</Title>
+      <Subtitle>{lesson.studentName} · Tracking has stopped. GPS points will upload before the lesson is submitted.</Subtitle>
+
       <View style={styles.chips}>
         {skillOptions.map((skill) => {
           const active = selected.includes(skill);
@@ -31,23 +68,43 @@ export function EndLessonScreen({ lesson, onSave }: Props) {
           );
         })}
       </View>
-      <Pressable style={styles.saveButton} onPress={() => onSave(selected)}>
-        <Text style={styles.saveButtonText}>Save lesson summary</Text>
-      </Pressable>
-    </View>
+
+      <View style={uiStyles.spacer} />
+      <Card>
+        <Text style={styles.cardTitle}>Lesson notes</Text>
+        <Field
+          label="Instructor notes (optional)"
+          value={notes}
+          onChangeText={setNotes}
+          multiline
+          numberOfLines={4}
+          placeholder="Progress, mistakes to practise, test readiness"
+          style={styles.notes}
+        />
+        <Field
+          label="Odometer end (km, optional)"
+          value={odometerEnd}
+          onChangeText={setOdometerEnd}
+          keyboardType="decimal-pad"
+          placeholder="Example: 45218.7"
+          hint={session.odometerStartKm !== null ? `Odometer start: ${formatKm(session.odometerStartKm)}` : "No odometer start was entered for this lesson."}
+        />
+      </Card>
+
+      <InfoBanner message="If the phone is offline, the end request stays queued on this phone and retries when the API is reachable." />
+      <ErrorBanner message={localError || error} />
+      <View style={uiStyles.spacer} />
+      <AppButton label="Submit lesson summary" loading={submitting} onPress={submit} />
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, backgroundColor: "#f8fafc" },
-  eyebrow: { color: "#2563eb", fontWeight: "800", textTransform: "uppercase", fontSize: 12 },
-  title: { marginTop: 8, fontSize: 30, fontWeight: "800", color: "#0f172a" },
-  subtitle: { marginTop: 8, color: "#475569" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 22 },
   chip: { borderWidth: 1, borderColor: "#cbd5e1", backgroundColor: "white", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10 },
   chipActive: { backgroundColor: "#2563eb", borderColor: "#2563eb" },
   chipText: { color: "#334155", fontWeight: "600" },
   chipTextActive: { color: "white" },
-  saveButton: { marginTop: "auto", backgroundColor: "#0f172a", borderRadius: 18, padding: 18, alignItems: "center" },
-  saveButtonText: { color: "white", fontSize: 17, fontWeight: "800" },
+  cardTitle: { fontSize: 18, fontWeight: "800", color: "#0f172a" },
+  notes: { minHeight: 104, textAlignVertical: "top" },
 });
