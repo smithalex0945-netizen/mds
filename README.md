@@ -1,0 +1,152 @@
+# MDS — Motor Driving School Operations Platform
+
+MDS is a software-first operations platform for motor driving schools. The first foundation focuses on verified lessons: instructor-phone GPS during active lessons, student check-in, route and kilometre processing, trust scoring, owner visibility, and student progress.
+
+This repository is an internal foundation. It contains demo data only and no real Bharat Motor Driving School records.
+
+## Stack
+
+- **Monorepo:** npm workspaces, TypeScript everywhere
+- **Instructor app:** React Native + Expo, dev-build ready, with isolated location and offline-queue services
+- **Owner dashboard:** Next.js App Router + Tailwind CSS
+- **API:** Fastify + TypeScript on Node.js — a separate service with route modules for health, demo auth/RBAC structure, catalog data, lesson sessions, and GPS ingestion
+- **Database:** Prisma schema for Postgres + PostGIS
+- **Shared package:** Zod schemas, shared types, and pure GPS processing with unit tests
+- **Infra:** Docker Compose for PostGIS and Redis
+
+## Repository layout
+
+```text
+apps/
+  api/       Fastify API and Prisma schema
+  mobile/    Expo instructor app
+  web/       Next.js owner dashboard
+packages/
+  shared/    Zod schemas, types, GPS processing, tests
+```
+
+## GPS design
+
+Tracking is lesson-only. The instructor app starts tracking when a lesson starts and stops it when the lesson ends. The shared GPS processor:
+
+- deduplicates points by sequence number
+- rejects mock-location points from distance calculation
+- rejects fixes worse than the accuracy threshold
+- rejects impossible-speed jumps
+- suppresses stationary drift
+- calculates haversine distance
+- flags GPS gaps and implausible duration/distance combinations
+- produces a trust score from GPS quality, student check-in, and student confirmation
+
+The mobile location implementation sits behind `LocationService`. If pilot testing on real instructor phones shows OEM background-kill problems, replace the Expo implementation with a native Kotlin foreground-service module without changing screens or API contracts.
+
+## Run locally
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Start local infrastructure:
+
+```bash
+docker compose up -d
+```
+
+Copy environment examples and adjust local values:
+
+```bash
+cp .env.example .env
+cp apps/api/.env.example apps/api/.env
+cp apps/mobile/.env.example apps/mobile/.env
+```
+
+Run the API:
+
+```bash
+npm run dev:api
+```
+
+Run the owner dashboard:
+
+```bash
+npm run dev:web
+```
+
+Run the instructor app:
+
+```bash
+npm run dev:mobile
+```
+
+For Android background-location behaviour, use an Expo development build rather than relying only on Expo Go:
+
+```bash
+npm run android --workspace=@mds/mobile
+```
+
+## Verify
+
+Run shared GPS tests:
+
+```bash
+npm test
+```
+
+Typecheck workspaces after installing dependencies:
+
+```bash
+npm run typecheck
+```
+
+Validate the Prisma schema after installing API dependencies:
+
+```bash
+npm run db:validate
+```
+
+Generate the Prisma client:
+
+```bash
+npm run db:generate
+```
+
+## API vertical slice
+
+The API is a separate Fastify service (the Next.js dashboard and Expo app are clients of it). It currently proves validation and GPS processing with demo/in-memory responses. Endpoint paths are unchanged from the first foundation:
+
+- `GET /api/health`
+- `POST /api/auth/demo-login`
+- `GET /api/branches`
+- `GET /api/instructors`
+- `GET /api/students`
+- `GET /api/vehicles`
+- `GET /api/lessons`
+- `POST /api/lesson-sessions/start`
+- `POST /api/lesson-sessions/gps-points`
+- `POST /api/lesson-sessions/end`
+
+Demo auth is not production authentication. Replace it with verified credentials/OTP and signed JWTs before any real deployment.
+
+## Pilot gates
+
+Before expanding beyond a one-branch pilot:
+
+- At least 90% of pilot lessons produce complete session records.
+- GPS distance is within 5% of odometer distance on sampled normal routes.
+- No more than 10% of sessions have signal loss longer than 10 minutes.
+- Battery drain is measured on real instructor phones and acceptable for a full lesson day.
+- Student check-in completion is above 90%.
+- Instructors can start and end lessons in under 30 seconds.
+- The owner can identify short, missing, or disputed lessons without calling instructors.
+
+## Next engineering steps
+
+1. Wire Prisma repositories and migrations.
+2. Replace demo auth with production JWT/RBAC.
+3. Add SQLite-backed mobile offline storage.
+4. Add API upload sync from the mobile queue.
+5. Integrate MapLibre for live routes and replay.
+6. Add student confirmation and dispute flow.
+7. Test background GPS on actual pilot instructor phones.

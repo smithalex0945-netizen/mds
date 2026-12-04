@@ -1,0 +1,1 @@
+{"compilerOptions":{"jsx":"preserve","module":"ESNext","moduleResolution":"Bundler","noEmit":true,"paths":{"@/*":["./src/*"]},"plugins":[{"name":"next"}],"types":["node"]},"extends":"../../tsconfig.base.json","include":["next-env.d.ts","src",".next/types/**/*.ts"]}

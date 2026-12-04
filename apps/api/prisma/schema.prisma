@@ -1,0 +1,332 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+enum UserRole {
+  OWNER
+  BRANCH_MANAGER
+  FRONT_DESK
+  INSTRUCTOR
+  STUDENT
+}
+
+enum LessonStatus {
+  SCHEDULED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum SessionStatus {
+  ACTIVE
+  COMPLETED
+  SIGNAL_LOST
+  DISPUTED
+  VOID
+}
+
+enum ExceptionSeverity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum LicenceStageType {
+  ENQUIRY
+  LL_APPLIED
+  LL_ISSUED
+  TEST_ELIGIBLE
+  TEST_BOOKED
+  DL_ISSUED
+  RETEST_REQUIRED
+}
+
+enum DocumentType {
+  INSURANCE
+  PUC
+  FITNESS
+  REGISTRATION
+  INSTRUCTOR_LICENCE
+  OTHER
+}
+
+model Branch {
+  id          String       @id @default(cuid())
+  name        String
+  city        String
+  address     String?
+  latitude    Float?
+  longitude   Float?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  users       User[]
+  instructors Instructor[]
+  students    Student[]
+  vehicles    Vehicle[]
+  lessons     Lesson[]
+
+  @@map("branches")
+}
+
+model User {
+  id           String      @id @default(cuid())
+  branchId     String?
+  branch       Branch?     @relation(fields: [branchId], references: [id])
+  name         String
+  email        String?     @unique
+  phone        String?     @unique
+  passwordHash String?
+  role         UserRole
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  instructor   Instructor?
+  student      Student?
+  auditLogs    AuditLog[]
+
+  @@index([branchId, role])
+  @@map("users")
+}
+
+model Instructor {
+  id              String          @id @default(cuid())
+  userId          String          @unique
+  user            User            @relation(fields: [userId], references: [id])
+  branchId        String
+  branch          Branch          @relation(fields: [branchId], references: [id])
+  licenceNumber   String?
+  licenceExpiry   DateTime?
+  lessons         Lesson[]
+  lessonSessions  LessonSession[]
+  vehicleDocuments VehicleDocument[]
+
+  @@index([branchId])
+  @@map("instructors")
+}
+
+model Student {
+  id             String          @id @default(cuid())
+  userId         String?         @unique
+  user           User?           @relation(fields: [userId], references: [id])
+  branchId       String
+  branch         Branch          @relation(fields: [branchId], references: [id])
+  name           String
+  phone          String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  courses        StudentCourse[]
+  lessons        Lesson[]
+  lessonSessions LessonSession[]
+  payments       Payment[]
+  licenceStages  LicenceStage[]
+
+  @@index([branchId])
+  @@map("students")
+}
+
+model Vehicle {
+  id               String          @id @default(cuid())
+  branchId         String
+  branch           Branch          @relation(fields: [branchId], references: [id])
+  registrationNo   String          @unique
+  label            String
+  transmission     String?
+  isActive         Boolean         @default(true)
+  lessons          Lesson[]
+  lessonSessions   LessonSession[]
+  vehicleDocuments VehicleDocument[]
+
+  @@index([branchId])
+  @@map("vehicles")
+}
+
+model Course {
+  id              String          @id @default(cuid())
+  name            String
+  totalLessons    Int
+  plannedKmPerLesson Float?
+  includesSimulator Boolean       @default(false)
+  includesClassroom Boolean       @default(false)
+  studentCourses  StudentCourse[]
+
+  @@map("courses")
+}
+
+model StudentCourse {
+  id          String   @id @default(cuid())
+  studentId   String
+  student     Student  @relation(fields: [studentId], references: [id])
+  courseId    String
+  course      Course   @relation(fields: [courseId], references: [id])
+  enrolledAt  DateTime @default(now())
+  completedAt DateTime?
+  lessons     Lesson[]
+
+  @@unique([studentId, courseId, enrolledAt])
+  @@index([studentId])
+  @@map("student_courses")
+}
+
+model Lesson {
+  id              String          @id @default(cuid())
+  branchId        String
+  branch          Branch          @relation(fields: [branchId], references: [id])
+  instructorId    String
+  instructor      Instructor      @relation(fields: [instructorId], references: [id])
+  studentId       String
+  student         Student         @relation(fields: [studentId], references: [id])
+  vehicleId       String
+  vehicle         Vehicle         @relation(fields: [vehicleId], references: [id])
+  studentCourseId String?
+  studentCourse   StudentCourse?  @relation(fields: [studentCourseId], references: [id])
+  startsAt        DateTime
+  endsAt          DateTime
+  plannedKm       Float?
+  status          LessonStatus    @default(SCHEDULED)
+  session         LessonSession?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([branchId, startsAt])
+  @@index([instructorId, startsAt])
+  @@index([vehicleId, startsAt])
+  @@map("lessons")
+}
+
+model LessonSession {
+  id                 String          @id @default(cuid())
+  lessonId           String          @unique
+  lesson             Lesson          @relation(fields: [lessonId], references: [id])
+  instructorId       String
+  instructor         Instructor      @relation(fields: [instructorId], references: [id])
+  studentId          String
+  student            Student         @relation(fields: [studentId], references: [id])
+  vehicleId          String
+  vehicle            Vehicle         @relation(fields: [vehicleId], references: [id])
+  status             SessionStatus   @default(ACTIVE)
+  startedAt          DateTime
+  endedAt            DateTime?
+  studentCheckedIn   Boolean         @default(false)
+  studentConfirmed   Boolean         @default(false)
+  odometerStartKm    Float?
+  odometerEndKm      Float?
+  gpsDistanceKm      Float?
+  trustScore         Int?
+  instructorNotes    String?
+  gpsPoints          GpsPoint[]
+  skills             LessonSkill[]
+  exceptions         SessionException[]
+
+  @@index([instructorId, startedAt])
+  @@index([studentId, startedAt])
+  @@map("lesson_sessions")
+}
+
+model GpsPoint {
+  id             String        @id @default(cuid())
+  sessionId      String
+  session        LessonSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  seq            Int
+  timestamp      DateTime
+  latitude       Float
+  longitude      Float
+  geom           Unsupported("geometry(Point, 4326)")?
+  accuracyMeters Float?
+  speedMps       Float?
+  headingDegrees Float?
+  batteryLevel   Float?
+  isMock         Boolean       @default(false)
+  uploadedAt     DateTime      @default(now())
+
+  @@unique([sessionId, seq])
+  @@index([sessionId, timestamp])
+  @@map("gps_points")
+}
+
+model LessonSkill {
+  id        String        @id @default(cuid())
+  sessionId String
+  session   LessonSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  skill     String
+  rating    Int?
+  notes     String?
+
+  @@index([sessionId])
+  @@map("lesson_skills")
+}
+
+model Payment {
+  id         String   @id @default(cuid())
+  studentId  String
+  student    Student  @relation(fields: [studentId], references: [id])
+  amountPaise Int
+  method     String
+  paidAt     DateTime @default(now())
+  reference  String?
+
+  @@index([studentId, paidAt])
+  @@map("payments")
+}
+
+model LicenceStage {
+  id         String           @id @default(cuid())
+  studentId  String
+  student    Student          @relation(fields: [studentId], references: [id])
+  stage      LicenceStageType
+  occurredAt DateTime
+  notes      String?
+
+  @@index([studentId, occurredAt])
+  @@map("licence_stages")
+}
+
+model VehicleDocument {
+  id           String       @id @default(cuid())
+  vehicleId    String?
+  vehicle      Vehicle?     @relation(fields: [vehicleId], references: [id])
+  instructorId String?
+  instructor   Instructor?  @relation(fields: [instructorId], references: [id])
+  type         DocumentType
+  documentNo   String?
+  expiresAt    DateTime
+  fileUrl      String?
+
+  @@index([expiresAt])
+  @@map("vehicle_documents")
+}
+
+model SessionException {
+  id         String            @id @default(cuid())
+  sessionId  String
+  session    LessonSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  code       String
+  severity   ExceptionSeverity @default(MEDIUM)
+  message    String?
+  resolvedAt DateTime?
+  createdAt  DateTime          @default(now())
+
+  @@index([sessionId, resolvedAt])
+  @@map("exceptions")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
