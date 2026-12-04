@@ -20,6 +20,7 @@ export async function summarizeSession(
   repos: Repositories,
   session: LessonSessionRecord,
   lesson: LessonRecord,
+  clockSkewMinutes = 15,
 ): Promise<SessionSummary> {
   const points = await repos.lessonSessions.listGpsPoints(session.id);
   const plannedDurationSeconds = Math.max(0, (Date.parse(lesson.endsAt) - Date.parse(lesson.startsAt)) / 1000);
@@ -28,8 +29,9 @@ export async function summarizeSession(
       ? Math.max(0, session.odometerEndKm - session.odometerStartKm)
       : undefined;
 
+  const skewMs = Math.max(0, clockSkewMinutes) * 60_000;
   const windowEndMs = session.endedAt
-    ? Date.parse(session.endedAt) + 15 * 60_000
+    ? Date.parse(session.endedAt) + Math.max(15 * 60_000, skewMs)
     : Date.parse(lesson.endsAt) + 2 * 60 * 60_000;
   const result = processGpsPoints(points, {
     studentCheckedIn: session.studentCheckedIn,
@@ -37,11 +39,13 @@ export async function summarizeSession(
     plannedDurationSeconds,
     plannedKm: lesson.plannedKm ?? undefined,
     odometerDistanceKm,
-    windowStartIso: new Date(Date.parse(session.startedAt) - 5 * 60_000).toISOString(),
+    windowStartIso: new Date(Date.parse(session.startedAt) - skewMs).toISOString(),
     windowEndIso: new Date(windowEndMs).toISOString(),
   });
 
-  const lastPointAt = points.length > 0 ? points[points.length - 1]!.timestamp : null;
+  // Freshness is based on accepted points only; rejected points (mock,
+  // out-of-window, teleports) must not make a session look live.
+  const lastPointAt = result.acceptedPoints[result.acceptedPoints.length - 1]?.timestamp ?? null;
   const summary: SessionSummary = {
     distanceKm: Number(result.distanceKm.toFixed(3)),
     durationSeconds: result.durationSeconds,

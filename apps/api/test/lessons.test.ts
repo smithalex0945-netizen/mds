@@ -101,9 +101,10 @@ test("lesson branch scoping and entity branch mismatch are enforced", async () =
 
 test("session flow: check-in, GPS dedupe, live view, end, confirm", async () => {
   const { app, owner, instructor } = await setup();
+  const startMs = Date.now() - 2 * 60_000;
   const lesson = await createLesson(app, owner, {
-    startsAt: "2026-12-05T04:30:00.000Z",
-    endsAt: "2026-12-05T04:40:00.000Z",
+    startsAt: new Date(startMs).toISOString(),
+    endsAt: new Date(startMs + 10 * 60_000).toISOString(),
     plannedKm: 1,
   });
 
@@ -158,7 +159,7 @@ test("session flow: check-in, GPS dedupe, live view, end, confirm", async () => 
     method: "POST",
     url: "/api/lesson-sessions/end",
     headers: instructor,
-    payload: { sessionId, skills: ["clutch control", "parking"], odometerEndKm: 101.1, endedAt: "2026-12-05T04:39:00.000Z" },
+    payload: { sessionId, skills: ["clutch control", "parking"], odometerEndKm: 101.1, endedAt: new Date(startMs + 9 * 60_000).toISOString() },
   });
   assert.equal(ended.statusCode, 200, ended.body);
   assert.equal(ended.json().data.status, "COMPLETED");
@@ -189,9 +190,10 @@ test("session flow: check-in, GPS dedupe, live view, end, confirm", async () => 
 
 test("mock GPS lowers trust and dispute marks the session disputed", async () => {
   const { app, owner, instructor } = await setup();
+  const startMs = Date.now() - 2 * 60_000;
   const lesson = await createLesson(app, owner, {
-    startsAt: "2026-12-06T04:30:00.000Z",
-    endsAt: "2026-12-06T05:30:00.000Z",
+    startsAt: new Date(startMs).toISOString(),
+    endsAt: new Date(startMs + 60 * 60_000).toISOString(),
   });
   const started = await app.inject({
     method: "POST",
@@ -214,7 +216,7 @@ test("mock GPS lowers trust and dispute marks the session disputed", async () =>
     method: "POST",
     url: "/api/lesson-sessions/end",
     headers: instructor,
-    payload: { sessionId, skills: [], endedAt: "2026-12-06T04:35:00.000Z" },
+    payload: { sessionId, skills: [], endedAt: new Date(startMs + 5 * 60_000).toISOString() },
   });
   const disputed = await app.inject({
     method: "POST",

@@ -185,6 +185,18 @@ export interface RefreshTokenRepository {
   revoke(id: string, replacedById?: string): Promise<void>;
   revokeFamily(familyId: string): Promise<void>;
   revokeAllForUser(userId: string): Promise<void>;
+  /**
+   * Atomically revokes the presented token and issues its replacement in the
+   * same family. Returns the new record, or null when the presented token
+   * was already revoked/expired (concurrent rotation loser or reuse).
+   */
+  rotate(input: {
+    presentedId: string;
+    userId: string;
+    tokenHash: string;
+    expiresAt: Date;
+    familyId: string;
+  }): Promise<RefreshTokenRecord | null>;
 }
 
 export interface AuditLogRepository {
@@ -298,6 +310,16 @@ export interface LessonRepository {
     endsAt: string;
     excludeLessonId?: string;
   }): Promise<LessonRecord[]>;
+  /**
+   * Atomically increments the failed check-in counter and applies the lock
+   * when the attempt ceiling is reached. Returns the updated lesson.
+   */
+  recordCheckInFailure(
+    id: string,
+    input: { maxAttempts: number; lockUntilIso: string },
+  ): Promise<LessonRecord | null>;
+  /** Atomically clears failed check-in attempts and any active lock. */
+  resetCheckInAttempts(id: string): Promise<LessonRecord | null>;
 }
 
 export interface LessonSessionRepository {
@@ -318,7 +340,8 @@ export interface LessonSessionRepository {
   addGpsPoints(sessionId: string, points: GpsPointInput[]): Promise<{ inserted: number; duplicates: number }>;
   listGpsPoints(sessionId: string): Promise<GpsPointRecord[]>;
   countGpsPoints(sessionId: string): Promise<number>;
-  getLastGpsPoint(sessionId: string): Promise<GpsPointRecord | null>;
+  /** Latest stored point at or before maxTimestampIso (accepted-point freshness). */
+  getLastGpsPoint(sessionId: string, maxTimestampIso?: string): Promise<GpsPointRecord | null>;
   /** Deletes raw GPS points older than the cutoff (retention job). */
   deleteGpsPointsBefore(cutoffIso: string): Promise<number>;
 }

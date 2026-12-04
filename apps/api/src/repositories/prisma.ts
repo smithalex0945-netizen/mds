@@ -34,6 +34,7 @@ interface Delegate<Row> {
 
 interface PrismaLike {
   $queryRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<unknown>;
+  $transaction<T>(fn: (tx: PrismaLike) => Promise<T>): Promise<T>;
   user: Delegate<Record<string, unknown>>;
   refreshToken: Delegate<Record<string, unknown>>;
   branch: Delegate<Record<string, unknown>>;
@@ -349,6 +350,28 @@ export async function createPrismaRepositories(): Promise<Repositories> {
           data: { revokedAt: new Date() },
         });
       },
+      async rotate(input) {
+        return prisma.$transaction(async (tx) => {
+          const revoked = await tx.refreshToken.updateMany({
+            where: { id: input.presentedId, revokedAt: null, expiresAt: { gt: new Date() } },
+            data: { revokedAt: new Date() },
+          });
+          if (revoked.count !== 1) return null;
+          const created = await tx.refreshToken.create({
+            data: {
+              userId: input.userId,
+              familyId: input.familyId,
+              tokenHash: input.tokenHash,
+              expiresAt: input.expiresAt,
+            },
+          });
+          await tx.refreshToken.update({
+            where: { id: input.presentedId },
+            data: { replacedById: created.id },
+          });
+          return toRefreshToken(created);
+        });
+      },
     },
     auditLogs: {
       async create(input) {
@@ -606,6 +629,32 @@ export async function createPrismaRepositories(): Promise<Repositories> {
           }),
         );
       },
+      async recordCheckInFailure(id, input) {
+        return prisma.$transaction(async (tx) => {
+          const incremented = await tx.lesson.update({
+            where: { id },
+            data: { checkInAttempts: { increment: 1 } },
+          });
+          if (Number(incremented.checkInAttempts ?? 0) >= input.maxAttempts) {
+            const locked = await tx.lesson.update({
+              where: { id },
+              data: { checkInLockedUntil: new Date(input.lockUntilIso) },
+            });
+            return toLesson(locked);
+          }
+          return toLesson(incremented);
+        });
+      },
+      async resetCheckInAttempts(id) {
+        const existing = await prisma.lesson.findUnique({ where: { id } });
+        if (!existing) return null;
+        return toLesson(
+          await prisma.lesson.update({
+            where: { id },
+            data: { checkInAttempts: 0, checkInLockedUntil: null },
+          }),
+        );
+      },
       async findOverlapping(input) {
         const rows = await prisma.lesson.findMany({
           where: {
@@ -725,9 +774,12 @@ export async function createPrismaRepositories(): Promise<Repositories> {
       async countGpsPoints(sessionId) {
         return prisma.gpsPoint.count({ where: { sessionId } });
       },
-      async getLastGpsPoint(sessionId) {
+      async getLastGpsPoint(sessionId, maxTimestampIso) {
         const rows = await prisma.gpsPoint.findMany({
-          where: { sessionId },
+          where: {
+            sessionId,
+            ...(maxTimestampIso ? { timestamp: { lte: new Date(maxTimestampIso) } } : {}),
+          },
           orderBy: [{ seq: "desc" }, { timestamp: "desc" }],
           take: 1,
         });

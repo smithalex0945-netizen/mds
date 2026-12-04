@@ -60,6 +60,23 @@ test("production env validation fails fast", () => {
     CORS_ORIGINS: "https://dashboard.example.com",
   });
   assert.deepEqual(ok.corsOrigins, ["https://dashboard.example.com"]);
+  // L5: non-production must never point at a remote database.
+  assert.throws(
+    () => loadEnv({ NODE_ENV: "development", DATABASE_URL: "postgresql://mds:mds@db.example.com:5432/mds" }),
+    /non-local host/,
+  );
+  assert.throws(
+    () =>
+      loadEnv({
+        NODE_ENV: "test",
+        DATABASE_URL: "postgresql://mds:mds@db.example.com:5432/mds",
+        SEED_DEMO_USERS: "true",
+      }),
+    /non-local host/,
+  );
+  assert.doesNotThrow(() =>
+    loadEnv({ NODE_ENV: "development", DATABASE_URL: "postgresql://mds:mds@localhost:5432/mds" }),
+  );
 });
 
 test("health is liveness-only and ready reports repository state", async () => {
@@ -215,7 +232,7 @@ test("GPS trust exceptions surface poor accuracy, gaps, short lesson, odometer m
     method: "POST",
     url: "/api/lessons",
     headers: ownerHeaders,
-    payload: { ...LESSON, startsAt: "2026-12-08T04:30:00.000Z", endsAt: "2026-12-08T05:30:00.000Z" },
+    payload: { ...LESSON, startsAt: new Date(Date.now() - 2 * 60_000).toISOString(), endsAt: new Date(Date.now() + 58 * 60_000).toISOString() },
   });
   const lesson = created.json().data;
   const started = await app.inject({
@@ -272,7 +289,7 @@ test("GPS ingestion rate limit returns 429 per user+session", async () => {
     method: "POST",
     url: "/api/lessons",
     headers: ownerHeaders,
-    payload: { ...LESSON, startsAt: "2026-12-09T04:30:00.000Z", endsAt: "2026-12-09T05:30:00.000Z" },
+    payload: { ...LESSON, startsAt: new Date(Date.now() - 2 * 60_000).toISOString(), endsAt: new Date(Date.now() + 58 * 60_000).toISOString() },
   });
   const lesson = created.json().data;
   const started = await app.inject({

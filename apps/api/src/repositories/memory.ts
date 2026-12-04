@@ -186,6 +186,26 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           if (record.userId === userId && !record.revokedAt) record.revokedAt = now();
         }
       },
+      async rotate(input) {
+        // Synchronous check-and-mutate: no await between revocation and
+        // issuance, so concurrent rotations cannot both succeed.
+        const presented = refreshTokens.find((t) => t.id === input.presentedId);
+        if (!presented || presented.revokedAt || Date.parse(presented.expiresAt) <= Date.now()) return null;
+        const record: RefreshTokenRecord = {
+          id: randomUUID(),
+          userId: input.userId,
+          familyId: input.familyId,
+          replacedById: null,
+          tokenHash: input.tokenHash,
+          expiresAt: input.expiresAt.toISOString(),
+          revokedAt: null,
+          createdAt: now(),
+        };
+        presented.revokedAt = now();
+        presented.replacedById = record.id;
+        refreshTokens.push(record);
+        return record;
+      },
     },
     auditLogs: {
       async create(input) {
@@ -441,6 +461,25 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         }
         return lesson;
       },
+      async recordCheckInFailure(id, input) {
+        // Synchronous increment: concurrent failures cannot lose counts.
+        const lesson = lessons.find((l) => l.id === id);
+        if (!lesson) return null;
+        lesson.checkInAttempts += 1;
+        if (lesson.checkInAttempts >= input.maxAttempts) {
+          lesson.checkInLockedUntil = input.lockUntilIso;
+        }
+        lesson.updatedAt = now();
+        return lesson;
+      },
+      async resetCheckInAttempts(id) {
+        const lesson = lessons.find((l) => l.id === id);
+        if (!lesson) return null;
+        lesson.checkInAttempts = 0;
+        lesson.checkInLockedUntil = null;
+        lesson.updatedAt = now();
+        return lesson;
+      },
       async findOverlapping(input) {
         const start = Date.parse(input.startsAt);
         const end = Date.parse(input.endsAt);
@@ -527,9 +566,10 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
       async countGpsPoints(sessionId) {
         return gpsPoints.filter((p) => p.sessionId === sessionId).length;
       },
-      async getLastGpsPoint(sessionId) {
+      async getLastGpsPoint(sessionId, maxTimestampIso) {
+        const maxMs = maxTimestampIso ? Date.parse(maxTimestampIso) : undefined;
         const points = gpsPoints
-          .filter((p) => p.sessionId === sessionId)
+          .filter((p) => p.sessionId === sessionId && (maxMs === undefined || Date.parse(p.timestamp) <= maxMs))
           .sort((a, b) => a.seq - b.seq || Date.parse(a.timestamp) - Date.parse(b.timestamp));
         return points[points.length - 1] ?? null;
       },

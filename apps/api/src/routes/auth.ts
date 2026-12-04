@@ -50,13 +50,13 @@ function clearRefreshCookie(env: Env, reply: FastifyReply): void {
 
 /**
  * Cookie-authenticated requests must prove same-site intent: the custom
- * client header (which triggers CORS preflight) plus an allow-listed Origin
- * when one is present. Bearer-body refresh (mobile) skips this check.
+ * client header (which triggers CORS preflight) plus a present, allow-listed
+ * Origin. Bearer-body refresh (mobile) skips this check.
  */
 function cookieCsrfOk(env: Env, request: FastifyRequest): boolean {
   if (!isWebClient(request)) return false;
   const origin = request.headers.origin;
-  return !origin || env.corsOrigins.includes(origin);
+  return typeof origin === "string" && origin.length > 0 && env.corsOrigins.includes(origin);
 }
 
 async function issueTokens(env: Env, repos: Repositories, user: UserRecord, familyId?: string) {
@@ -141,8 +141,38 @@ export function registerAuthRoutes(app: FastifyInstance, env: Env, repos: Reposi
     if (!user || !user.isActive) {
       return reply.code(401).send({ error: "INVALID_REFRESH_TOKEN", message: "Refresh token is invalid or expired" });
     }
-    const tokens = await issueTokens(env, repos, user, record.familyId);
-    await repos.refreshTokens.revoke(record.id, tokens.refreshRecordId);
+    const refreshToken = createRefreshToken();
+    const rotated = await repos.refreshTokens.rotate({
+      presentedId: record.id,
+      userId: user.id,
+      tokenHash: hashRefreshToken(refreshToken),
+      expiresAt: new Date(Date.now() + env.JWT_REFRESH_TTL_DAYS * 24 * 60 * 60 * 1000),
+      familyId: record.familyId,
+    });
+    if (!rotated) {
+      // Lost a concurrent rotation (or the token was revoked between lookup
+      // and rotation). A just-rotated token is a race, not theft; an older
+      // revoked token is reuse and kills the family.
+      const current = await repos.refreshTokens.findByHash(hashRefreshToken(presented));
+      const revokedAgeMs = current?.revokedAt ? Date.now() - Date.parse(current.revokedAt) : Number.POSITIVE_INFINITY;
+      if (current?.revokedAt && revokedAgeMs > 5000) {
+        await repos.refreshTokens.revokeFamily(record.familyId);
+        await audit(repos, request, "AUTH_REFRESH_REUSE", "User", record.userId, { familyId: record.familyId });
+      }
+      return reply.code(401).send({ error: "INVALID_REFRESH_TOKEN", message: "Refresh token is invalid or expired" });
+    }
+    const tokens = {
+      accessToken: signAccessToken(
+        { sub: user.id, email: user.email ?? "", role: user.role, branchId: user.branchId, tv: user.tokenVersion },
+        env.jwtSecret,
+        env.JWT_ACCESS_TTL_SECONDS,
+        env.jwt,
+      ),
+      refreshToken,
+      refreshRecordId: rotated.id,
+      tokenType: "Bearer",
+      expiresIn: env.JWT_ACCESS_TTL_SECONDS,
+    };
     await audit(repos, request, "AUTH_REFRESH", "User", user.id);
     if (cookieToken || isWebClient(request)) {
       setRefreshCookie(env, reply, tokens.refreshToken);
