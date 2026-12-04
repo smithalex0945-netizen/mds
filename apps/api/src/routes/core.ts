@@ -15,9 +15,8 @@ import {
   VehicleUpdateSchema,
 } from "@mds/shared";
 import { hashPassword } from "../auth/passwords";
-import { canAccessBranch, forbidBranch, requireAuth, requireRoles } from "../plugins/auth";
+import { canAccessBranch, forbidBranch, requireRoles } from "../plugins/auth";
 import { ConflictError, type Repositories } from "../repositories/types";
-import { demoLessons } from "../common/demo-data";
 
 const ListQuerySchema = PaginationQuerySchema.extend({
   branchId: z.string().min(1).optional(),
@@ -253,7 +252,4 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     const enrolment = await repos.enrolments.create(payload);
     return reply.code(201).send({ data: enrolment });
   });
-
-  // Lessons list stays a demo read until Stage 3 wires lesson persistence.
-  app.get("/lessons", { preHandler: requireAuth }, async () => ({ demo: true, data: demoLessons }));
 }

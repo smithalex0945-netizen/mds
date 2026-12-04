@@ -3,7 +3,10 @@ import {
   type BranchRecord,
   type CourseRecord,
   type EnrolmentRecord,
+  type GpsPointRecord,
   type InstructorRecord,
+  type LessonRecord,
+  type LessonSessionRecord,
   type Page,
   type RefreshTokenRecord,
   type Repositories,
@@ -23,6 +26,7 @@ interface Delegate<Row> {
   create(args: Record<string, unknown>): Promise<Row>;
   update(args: Record<string, unknown>): Promise<Row>;
   count(args?: Record<string, unknown>): Promise<number>;
+  deleteMany(args?: Record<string, unknown>): Promise<unknown>;
 }
 
 interface PrismaLike {
@@ -34,6 +38,11 @@ interface PrismaLike {
   vehicle: Delegate<Record<string, unknown>>;
   course: Delegate<Record<string, unknown>>;
   studentCourse: Delegate<Record<string, unknown>>;
+  lesson: Delegate<Record<string, unknown>>;
+  lessonSession: Delegate<Record<string, unknown>>;
+  gpsPoint: Delegate<Record<string, unknown>>;
+  lessonSkill: Delegate<Record<string, unknown>>;
+  sessionException: Delegate<Record<string, unknown>>;
 }
 
 const iso = (value: unknown): string =>
@@ -138,6 +147,79 @@ function toRefreshToken(row: Record<string, unknown>): RefreshTokenRecord {
   };
 }
 
+function toLesson(row: Record<string, unknown>): LessonRecord {
+  return {
+    id: String(row.id),
+    branchId: String(row.branchId),
+    instructorId: String(row.instructorId),
+    studentId: String(row.studentId),
+    vehicleId: String(row.vehicleId),
+    studentCourseId: strOrNull(row.studentCourseId),
+    startsAt: iso(row.startsAt),
+    endsAt: iso(row.endsAt),
+    plannedKm: numOrNull(row.plannedKm),
+    status: row.status === "ACTIVE" ? "IN_PROGRESS" : (row.status as LessonRecord["status"]),
+    checkInCode: String(row.checkInCode ?? ""),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+function toLessonSession(row: Record<string, unknown>): LessonSessionRecord {
+  const lesson = (row.lesson ?? {}) as Record<string, unknown>;
+  const skills = Array.isArray(row.skills)
+    ? row.skills.map((s) => String((s as Record<string, unknown>).skill ?? ""))
+    : [];
+  const exceptions = Array.isArray(row.exceptions)
+    ? row.exceptions.map((e) => String((e as Record<string, unknown>).code ?? ""))
+    : [];
+  return {
+    id: String(row.id),
+    lessonId: String(row.lessonId),
+    instructorId: String(row.instructorId),
+    studentId: String(row.studentId),
+    vehicleId: String(row.vehicleId),
+    branchId: String(lesson.branchId ?? row.branchId ?? ""),
+    status: row.status as LessonSessionRecord["status"],
+    startedAt: iso(row.startedAt),
+    endedAt: isoOrNull(row.endedAt),
+    studentCheckedIn: Boolean(row.studentCheckedIn),
+    studentConfirmed: Boolean(row.studentConfirmed),
+    studentConfirmedAt: isoOrNull(row.studentConfirmedAt),
+    studentDisputedAt: isoOrNull(row.studentDisputedAt),
+    disputeReason: strOrNull(row.disputeReason),
+    odometerStartKm: numOrNull(row.odometerStartKm),
+    odometerEndKm: numOrNull(row.odometerEndKm),
+    gpsDistanceKm: numOrNull(row.gpsDistanceKm),
+    durationSeconds: row.durationSeconds == null ? null : Number(row.durationSeconds),
+    trustScore: row.trustScore == null ? null : Number(row.trustScore),
+    instructorNotes: strOrNull(row.instructorNotes),
+    skills,
+    exceptions,
+    lastPointAt: isoOrNull(row.lastPointAt),
+    createdAt: iso(row.createdAt ?? row.startedAt),
+    updatedAt: iso(row.updatedAt ?? row.startedAt),
+  };
+}
+
+function toGpsPoint(row: Record<string, unknown>): GpsPointRecord {
+  return {
+    sessionId: String(row.sessionId),
+    seq: Number(row.seq),
+    timestamp: iso(row.timestamp),
+    latitude: Number(row.latitude),
+    longitude: Number(row.longitude),
+    accuracyMeters: numOrNull(row.accuracyMeters) ?? undefined,
+    speedMps: numOrNull(row.speedMps) ?? undefined,
+    headingDegrees: numOrNull(row.headingDegrees) ?? undefined,
+    batteryLevel: numOrNull(row.batteryLevel) ?? undefined,
+    isMock: Boolean(row.isMock),
+    uploadedAt: iso(row.uploadedAt),
+  };
+}
+
+const SESSION_INCLUDE = { lesson: true, skills: true, exceptions: true };
+
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: string }).code === "P2002";
 }
@@ -229,6 +311,10 @@ export async function createPrismaRepositories(): Promise<Repositories> {
       },
       async getById(id) {
         const row = await prisma.instructor.findUnique({ where: { id }, include: { user: true } });
+        return row ? toInstructor(row) : null;
+      },
+      async findByUserId(userId) {
+        const row = await prisma.instructor.findUnique({ where: { userId }, include: { user: true } });
         return row ? toInstructor(row) : null;
       },
       async create(input) {
@@ -366,6 +452,175 @@ export async function createPrismaRepositories(): Promise<Repositories> {
       },
       async create(input) {
         return toEnrolment(await prisma.studentCourse.create({ data: input }));
+      },
+    },
+    lessons: {
+      async list(query) {
+        const where: Record<string, unknown> = {};
+        if (query.branchId) where.branchId = query.branchId;
+        if (query.instructorId) where.instructorId = query.instructorId;
+        if (query.studentId) where.studentId = query.studentId;
+        if (query.vehicleId) where.vehicleId = query.vehicleId;
+        if (query.status) where.status = query.status === "IN_PROGRESS" ? "ACTIVE" : query.status;
+        if (query.from || query.to) {
+          where.startsAt = {
+            ...(query.from ? { gte: new Date(query.from) } : {}),
+            ...(query.to ? { lte: new Date(query.to) } : {}),
+          };
+        }
+        return pageOf(prisma.lesson, where, query, toLesson, { orderBy: { startsAt: "asc" } });
+      },
+      async getById(id) {
+        const row = await prisma.lesson.findUnique({ where: { id } });
+        return row ? toLesson(row) : null;
+      },
+      async create(input) {
+        return toLesson(
+          await prisma.lesson.create({
+            data: {
+              branchId: input.branchId,
+              instructorId: input.instructorId,
+              studentId: input.studentId,
+              vehicleId: input.vehicleId,
+              studentCourseId: input.studentCourseId ?? null,
+              startsAt: new Date(input.startsAt),
+              endsAt: new Date(input.endsAt),
+              plannedKm: input.plannedKm ?? null,
+              checkInCode: String(Math.floor(100000 + Math.random() * 900000)),
+            },
+          }),
+        );
+      },
+      async update(id, input) {
+        const existing = await prisma.lesson.findUnique({ where: { id } });
+        if (!existing) return null;
+        return toLesson(
+          await prisma.lesson.update({
+            where: { id },
+            data: {
+              ...input,
+              ...(input.startsAt ? { startsAt: new Date(input.startsAt) } : {}),
+              ...(input.endsAt ? { endsAt: new Date(input.endsAt) } : {}),
+              ...(input.status ? { status: input.status === "IN_PROGRESS" ? "ACTIVE" : input.status } : {}),
+            },
+          }),
+        );
+      },
+      async findOverlapping(input) {
+        const rows = await prisma.lesson.findMany({
+          where: {
+            status: { in: ["SCHEDULED", "ACTIVE"] },
+            OR: [{ instructorId: input.instructorId }, { vehicleId: input.vehicleId }],
+            startsAt: { lt: new Date(input.endsAt) },
+            endsAt: { gt: new Date(input.startsAt) },
+            ...(input.excludeLessonId ? { id: { not: input.excludeLessonId } } : {}),
+          },
+        });
+        return rows.map(toLesson);
+      },
+    },
+    lessonSessions: {
+      async create(input) {
+        try {
+          return toLessonSession(
+            await prisma.lessonSession.create({
+              data: {
+                lessonId: input.lessonId,
+                instructorId: input.instructorId,
+                studentId: input.studentId,
+                vehicleId: input.vehicleId,
+                startedAt: new Date(input.startedAt),
+                studentCheckedIn: input.studentCheckedIn,
+                odometerStartKm: input.odometerStartKm ?? null,
+              },
+              include: SESSION_INCLUDE,
+            }),
+          );
+        } catch (error) {
+          if (isUniqueViolation(error)) throw new ConflictError("Lesson already has a session");
+          throw error;
+        }
+      },
+      async getById(id) {
+        const row = await prisma.lessonSession.findUnique({ where: { id }, include: SESSION_INCLUDE });
+        return row ? toLessonSession(row) : null;
+      },
+      async getByLessonId(lessonId) {
+        const row = await prisma.lessonSession.findUnique({ where: { lessonId }, include: SESSION_INCLUDE });
+        return row ? toLessonSession(row) : null;
+      },
+      async listActive(branchId) {
+        const rows = await prisma.lessonSession.findMany({
+          where: {
+            status: { in: ["ACTIVE", "SIGNAL_LOST"] },
+            ...(branchId ? { lesson: { branchId } } : {}),
+          },
+          include: SESSION_INCLUDE,
+        });
+        return rows.map(toLessonSession);
+      },
+      async update(id, input) {
+        const existing = await prisma.lessonSession.findUnique({ where: { id }, include: SESSION_INCLUDE });
+        if (!existing) return null;
+        const { skills, exceptions, branchId: _branchId, updatedAt: _updatedAt, ...rest } = input;
+        const row = await prisma.lessonSession.update({
+          where: { id },
+          data: {
+            ...rest,
+            ...(input.endedAt ? { endedAt: new Date(input.endedAt) } : {}),
+            ...(input.studentConfirmedAt ? { studentConfirmedAt: new Date(input.studentConfirmedAt) } : {}),
+            ...(input.studentDisputedAt ? { studentDisputedAt: new Date(input.studentDisputedAt) } : {}),
+            ...(input.lastPointAt ? { lastPointAt: new Date(input.lastPointAt) } : {}),
+          },
+          include: SESSION_INCLUDE,
+        });
+        if (skills) {
+          await prisma.lessonSkill.deleteMany({ where: { sessionId: id } });
+          for (const skill of skills) {
+            await prisma.lessonSkill.create({ data: { sessionId: id, skill } });
+          }
+        }
+        if (exceptions) {
+          await prisma.sessionException.deleteMany({ where: { sessionId: id, resolvedAt: null } });
+          for (const code of exceptions) {
+            await prisma.sessionException.create({ data: { sessionId: id, code } });
+          }
+        }
+        const refreshed = await prisma.lessonSession.findUnique({ where: { id }, include: SESSION_INCLUDE });
+        return refreshed ? toLessonSession(refreshed) : toLessonSession(row);
+      },
+      async addGpsPoints(sessionId, points) {
+        const existing = await prisma.gpsPoint.findMany({ where: { sessionId }, select: { seq: true } });
+        const seen = new Set(existing.map((p) => Number(p.seq)));
+        let inserted = 0;
+        let duplicates = 0;
+        for (const point of points) {
+          if (seen.has(point.seq)) {
+            duplicates += 1;
+            continue;
+          }
+          seen.add(point.seq);
+          await prisma.gpsPoint.create({
+            data: {
+              sessionId,
+              seq: point.seq,
+              timestamp: new Date(point.timestamp),
+              latitude: point.latitude,
+              longitude: point.longitude,
+              accuracyMeters: point.accuracyMeters ?? null,
+              speedMps: point.speedMps ?? null,
+              headingDegrees: point.headingDegrees ?? null,
+              batteryLevel: point.batteryLevel ?? null,
+              isMock: point.isMock ?? false,
+            },
+          });
+          inserted += 1;
+        }
+        return { inserted, duplicates };
+      },
+      async listGpsPoints(sessionId) {
+        const rows = await prisma.gpsPoint.findMany({ where: { sessionId }, orderBy: { seq: "asc" } });
+        return rows.map(toGpsPoint);
       },
     },
   };

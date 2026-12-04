@@ -148,6 +148,32 @@ export function processGpsPoints(
     trustScore -= 10;
     addException(exceptions, "MISSING_STUDENT_CONFIRMATION");
   }
+  if (
+    options.plannedDurationSeconds !== undefined &&
+    options.plannedDurationSeconds >= 600 &&
+    durationSeconds > 0 &&
+    durationSeconds < options.plannedDurationSeconds * 0.5
+  ) {
+    trustScore -= 20;
+    addException(exceptions, "SHORT_LESSON");
+  }
+  if (
+    options.plannedKm !== undefined &&
+    options.plannedKm > 0 &&
+    durationSeconds >= 600 &&
+    distanceMeters < options.plannedKm * 1000 * 0.5
+  ) {
+    trustScore -= 15;
+    addException(exceptions, "LOW_DISTANCE_FOR_DURATION");
+  }
+  if (options.odometerDistanceKm !== undefined && options.odometerDistanceKm > 0) {
+    const odometerMeters = options.odometerDistanceKm * 1000;
+    const diffMeters = Math.abs(distanceMeters - odometerMeters);
+    if (diffMeters > 300 && diffMeters > odometerMeters * 0.15) {
+      trustScore -= 15;
+      addException(exceptions, "ODOMETER_MISMATCH");
+    }
+  }
 
   return {
     acceptedPoints,

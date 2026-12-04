@@ -8,6 +8,7 @@ import type { Repositories } from "./repositories/types";
 import { registerAuthRoutes } from "./routes/auth";
 import { registerCoreRoutes } from "./routes/core";
 import { registerHealthRoutes } from "./routes/health";
+import { registerLessonRoutes } from "./routes/lessons";
 import { registerLessonSessionRoutes } from "./routes/lesson-sessions";
 
 /**
@@ -41,7 +42,8 @@ export async function buildApp(env: Env = loadEnv(), repos?: Repositories): Prom
       registerHealthRoutes(api, repositories.kind);
       registerAuthRoutes(api, env, repositories);
       registerCoreRoutes(api, repositories);
-      registerLessonSessionRoutes(api);
+      registerLessonRoutes(api, repositories);
+      registerLessonSessionRoutes(api, repositories);
     },
     { prefix: "/api" },
   );

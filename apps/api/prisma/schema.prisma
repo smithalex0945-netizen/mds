@@ -203,6 +203,7 @@ model Lesson {
   startsAt        DateTime
   endsAt          DateTime
   plannedKm       Float?
+  checkInCode     String?
   status          LessonStatus    @default(SCHEDULED)
   session         LessonSession?
   createdAt       DateTime        @default(now())
@@ -229,6 +230,11 @@ model LessonSession {
   endedAt            DateTime?
   studentCheckedIn   Boolean         @default(false)
   studentConfirmed   Boolean         @default(false)
+  studentConfirmedAt DateTime?
+  studentDisputedAt  DateTime?
+  disputeReason      String?
+  durationSeconds    Int?
+  lastPointAt        DateTime?
   odometerStartKm    Float?
   odometerEndKm      Float?
   gpsDistanceKm      Float?
