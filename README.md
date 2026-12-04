@@ -88,10 +88,16 @@ npm run android --workspace=@mds/mobile
 
 ## Verify
 
-Run shared GPS tests:
+Run shared GPS and API tests:
 
 ```bash
 npm test
+```
+
+Run mobile sampling tests:
+
+```bash
+npm run test --workspace=@mds/mobile
 ```
 
 Typecheck workspaces after installing dependencies:
@@ -141,6 +147,8 @@ Endpoints:
 
 **Stage 4** integrates the Next.js owner dashboard against the Stage 2/3 APIs. The dashboard remains an API client only (no API logic in Next.js): login with access-token refresh and logout, protected role-aware routes, a branch selector, an overview with live lessons (polled from `GET /api/lesson-sessions/live`), today's schedule, and sessions needing review; management pages for branches, instructors, students, vehicles, and courses/enrolments; a lessons schedule with conflict errors surfaced from the API; a lesson detail view with session distance, duration, trust score, exceptions, skills, and confirm/dispute actions; and reports computed client-side from lesson/session lists until the API grows aggregate endpoints. Set `NEXT_PUBLIC_API_BASE_URL` (see `apps/web/.env.example`) to the Fastify API base URL.
 
+**Stage 5** integrates the Expo instructor app against the Stage 2/3 APIs. Instructors sign in with tokens stored in the phone secure store (non-instructor roles are rejected), see today's and upcoming lessons enriched with student/vehicle/branch names, open a lesson detail, enter the student's check-in code and optional odometer start, grant foreground/background location permission with an in-app rationale, and start tracking only after the API creates the lesson session. GPS runs through the isolated `LocationService` foreground-service implementation with speed- and battery-aware sampling; points are queued in SQLite with persistent sequence numbers and duplicate fingerprints, uploaded in batches with retry/backoff, and restored after app restarts. The live lesson screen shows elapsed time, client distance estimate, GPS quality, battery/sampling state, pending uploads, and pause/resume/end controls. Ending a lesson captures skills, notes, and optional odometer end; GPS flushes before the end request, and offline end requests stay queued until sync succeeds. Set `EXPO_PUBLIC_API_URL` (see `apps/mobile/.env.example`) to the Fastify API base URL; use `http://10.0.2.2:4000/api` for the Android emulator or the computer's LAN IP for a physical phone. Real-device background GPS, OEM battery-kill behaviour, and battery drain still require pilot-phone testing with an Expo development build.
+
 ## Pilot gates
 
 Before expanding beyond a one-branch pilot:
@@ -155,7 +163,7 @@ Before expanding beyond a one-branch pilot:
 
 ## Next engineering steps
 
-1. Stage 5: instructor mobile integration (lesson flow, GPS upload sync, SQLite offline queue).
+1. Stage 6: tests, docs, and pilot hardening.
 2. Add Prisma migrations and run the API against a real Postgres/PostGIS database.
 3. Integrate MapLibre for live routes and replay.
 4. Test background GPS on actual pilot instructor phones.

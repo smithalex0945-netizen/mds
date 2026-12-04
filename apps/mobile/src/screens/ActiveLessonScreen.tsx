@@ -1,58 +1,66 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { DemoLesson } from "../demo-lessons";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import type { EnrichedLesson, LessonSession } from "../api/types";
+import { AppButton, ErrorBanner, Eyebrow, InfoBanner, Metric, Subtitle, Title, uiStyles } from "../components/ui";
+import { formatElapsed, formatKm } from "../lib/format";
 
 interface Props {
-  lesson: DemoLesson;
+  lesson: EnrichedLesson;
+  session: LessonSession;
   elapsedSeconds: number;
   distanceKm: number;
   gpsQuality: string;
+  gpsDetail: string;
   batteryLabel: string;
   pendingUploads: number;
-  message: string;
+  syncMessage: string;
+  trackingError: string;
+  paused: boolean;
+  samplingLabel: string;
+  onPause: () => void;
+  onResume: () => void;
+  onRetrySync: () => void;
   onEnd: () => void;
-}
-
-function formatElapsed(totalSeconds: number): string {
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
 
 export function ActiveLessonScreen(props: Props) {
   return (
-    <View style={styles.container}>
-      <Text style={styles.eyebrow}>Active lesson</Text>
-      <Text style={styles.title}>{props.lesson.student}</Text>
-      <Text style={styles.subtitle}>{props.lesson.vehicle} · Tracking is on for this lesson only</Text>
+    <ScrollView style={uiStyles.screen} contentContainerStyle={uiStyles.content}>
+      <Eyebrow>{props.paused ? "Lesson paused" : "Active lesson"}</Eyebrow>
+      <Title>{props.lesson.studentName}</Title>
+      <Subtitle>
+        {props.lesson.vehicleLabel}
+        {props.lesson.vehicleRegistrationNo ? ` · ${props.lesson.vehicleRegistrationNo}` : ""} ·{" "}
+        {props.paused ? "GPS tracking is paused" : "Tracking is on for this lesson only"}
+      </Subtitle>
 
       <View style={styles.grid}>
-        <View style={styles.metric}><Text style={styles.metricLabel}>Elapsed</Text><Text style={styles.metricValue}>{formatElapsed(props.elapsedSeconds)}</Text></View>
-        <View style={styles.metric}><Text style={styles.metricLabel}>Distance</Text><Text style={styles.metricValue}>{props.distanceKm.toFixed(2)} km</Text></View>
-        <View style={styles.metric}><Text style={styles.metricLabel}>GPS</Text><Text style={styles.metricValue}>{props.gpsQuality}</Text></View>
-        <View style={styles.metric}><Text style={styles.metricLabel}>Battery</Text><Text style={styles.metricValue}>{props.batteryLabel}</Text></View>
+        <Metric label="Elapsed" value={formatElapsed(props.elapsedSeconds)} />
+        <Metric label="Distance estimate" value={formatKm(props.distanceKm)} detail="Final distance is calculated by the API" />
+        <Metric label="GPS" value={props.gpsQuality} detail={props.gpsDetail} />
+        <Metric label="Battery" value={props.batteryLabel} detail={props.samplingLabel} />
       </View>
 
       <Text style={styles.pending}>Pending uploads: {props.pendingUploads}</Text>
-      {props.message ? <Text style={styles.message}>{props.message}</Text> : null}
+      <Text style={styles.sessionMeta}>Session started {new Date(props.session.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text>
+      <InfoBanner message={props.syncMessage} />
+      <ErrorBanner message={props.trackingError} />
 
-      <Pressable style={styles.endButton} onPress={props.onEnd}>
-        <Text style={styles.endButtonText}>End lesson</Text>
-      </Pressable>
-    </View>
+      <View style={uiStyles.spacer} />
+      {props.pendingUploads > 0 ? <AppButton label="Retry upload now" tone="secondary" onPress={props.onRetrySync} /> : null}
+      <View style={uiStyles.spacer} />
+      {props.paused ? (
+        <AppButton label="Resume tracking" onPress={props.onResume} />
+      ) : (
+        <AppButton label="Pause tracking" tone="secondary" onPress={props.onPause} />
+      )}
+      <View style={uiStyles.spacer} />
+      <AppButton label="End lesson" tone="danger" onPress={props.onEnd} />
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, backgroundColor: "#f8fafc" },
-  eyebrow: { color: "#16a34a", fontWeight: "800", textTransform: "uppercase", fontSize: 12 },
-  title: { marginTop: 8, fontSize: 30, fontWeight: "800", color: "#0f172a" },
-  subtitle: { marginTop: 8, color: "#475569" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 22 },
-  metric: { width: "47%", backgroundColor: "white", borderRadius: 18, padding: 16, borderWidth: 1, borderColor: "#e2e8f0" },
-  metricLabel: { color: "#64748b", fontSize: 12, fontWeight: "700", textTransform: "uppercase" },
-  metricValue: { marginTop: 6, fontSize: 22, fontWeight: "800", color: "#0f172a" },
-  pending: { marginTop: 18, color: "#334155", fontWeight: "600" },
-  message: { marginTop: 12, color: "#92400e", backgroundColor: "#fef3c7", padding: 12, borderRadius: 14 },
-  endButton: { marginTop: "auto", backgroundColor: "#dc2626", borderRadius: 18, padding: 18, alignItems: "center" },
-  endButtonText: { color: "white", fontSize: 17, fontWeight: "800" },
+  pending: { marginTop: 18, color: "#334155", fontWeight: "700" },
+  sessionMeta: { marginTop: 6, color: "#64748b" },
 });
