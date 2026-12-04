@@ -12,6 +12,10 @@ export interface GpsPointInput {
   isMock?: boolean;
 }
 
+export type LessonStatus = "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
+
+export type LessonSessionStatus = "ACTIVE" | "COMPLETED" | "SIGNAL_LOST" | "DISPUTED" | "VOID";
+
 export interface GpsProcessingOptions {
   maxAccuracyMeters?: number;
   maxPlausibleSpeedKmh?: number;
@@ -20,6 +24,9 @@ export interface GpsProcessingOptions {
   maxGapSeconds?: number;
   studentCheckedIn?: boolean;
   studentConfirmed?: boolean;
+  plannedDurationSeconds?: number;
+  plannedKm?: number;
+  odometerDistanceKm?: number;
 }
 
 export type GpsExceptionCode =
@@ -30,7 +37,9 @@ export type GpsExceptionCode =
   | "LOW_DISTANCE_FOR_DURATION"
   | "HIGH_AVERAGE_SPEED"
   | "MISSING_STUDENT_CHECKIN"
-  | "MISSING_STUDENT_CONFIRMATION";
+  | "MISSING_STUDENT_CONFIRMATION"
+  | "SHORT_LESSON"
+  | "ODOMETER_MISMATCH";
 
 export interface GpsProcessingResult {
   acceptedPoints: GpsPointInput[];

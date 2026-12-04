@@ -5,7 +5,10 @@ import {
   type BranchRecord,
   type CourseRecord,
   type EnrolmentRecord,
+  type GpsPointRecord,
   type InstructorRecord,
+  type LessonRecord,
+  type LessonSessionRecord,
   type ListQuery,
   type Page,
   type RefreshTokenRecord,
@@ -40,6 +43,9 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
   const vehicles: VehicleRecord[] = [];
   const courses: CourseRecord[] = [];
   const enrolments: EnrolmentRecord[] = [];
+  const lessons: LessonRecord[] = [];
+  const lessonSessions: LessonSessionRecord[] = [];
+  const gpsPoints: GpsPointRecord[] = [];
 
   if (options.seedDemo) {
     branches.push(
@@ -180,6 +186,9 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
       async getById(id) {
         return instructors.find((i) => i.id === id) ?? null;
       },
+      async findByUserId(userId) {
+        return instructors.find((i) => i.userId === userId) ?? null;
+      },
       async create(input) {
         if (users.some((u) => u.email === input.email)) throw new ConflictError("Email already registered");
         const user: UserRecord = {
@@ -318,6 +327,134 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         };
         enrolments.push(enrolment);
         return enrolment;
+      },
+    },
+    lessons: {
+      async list(query) {
+        const filtered = lessons
+          .filter(
+            (l) =>
+              (!query.branchId || l.branchId === query.branchId) &&
+              (!query.instructorId || l.instructorId === query.instructorId) &&
+              (!query.studentId || l.studentId === query.studentId) &&
+              (!query.vehicleId || l.vehicleId === query.vehicleId) &&
+              (!query.status || l.status === query.status) &&
+              (!query.from || Date.parse(l.startsAt) >= Date.parse(query.from)) &&
+              (!query.to || Date.parse(l.startsAt) <= Date.parse(query.to)),
+          )
+          .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+        return paginate(filtered, query);
+      },
+      async getById(id) {
+        return lessons.find((l) => l.id === id) ?? null;
+      },
+      async create(input) {
+        const lesson: LessonRecord = {
+          id: randomUUID(),
+          branchId: input.branchId,
+          instructorId: input.instructorId,
+          studentId: input.studentId,
+          vehicleId: input.vehicleId,
+          studentCourseId: input.studentCourseId ?? null,
+          startsAt: input.startsAt,
+          endsAt: input.endsAt,
+          plannedKm: input.plannedKm ?? null,
+          status: "SCHEDULED",
+          checkInCode: String(Math.floor(100000 + Math.random() * 900000)),
+          createdAt: now(),
+          updatedAt: now(),
+        };
+        lessons.push(lesson);
+        return lesson;
+      },
+      async update(id, input) {
+        const lesson = lessons.find((l) => l.id === id);
+        if (!lesson) return null;
+        Object.assign(lesson, input, { updatedAt: now() });
+        return lesson;
+      },
+      async findOverlapping(input) {
+        const start = Date.parse(input.startsAt);
+        const end = Date.parse(input.endsAt);
+        return lessons.filter(
+          (l) =>
+            l.id !== input.excludeLessonId &&
+            (l.status === "SCHEDULED" || l.status === "IN_PROGRESS") &&
+            (l.instructorId === input.instructorId || l.vehicleId === input.vehicleId) &&
+            Date.parse(l.startsAt) < end &&
+            Date.parse(l.endsAt) > start,
+        );
+      },
+    },
+    lessonSessions: {
+      async create(input) {
+        if (lessonSessions.some((s) => s.lessonId === input.lessonId)) {
+          throw new ConflictError("Lesson already has a session");
+        }
+        const session: LessonSessionRecord = {
+          id: randomUUID(),
+          lessonId: input.lessonId,
+          instructorId: input.instructorId,
+          studentId: input.studentId,
+          vehicleId: input.vehicleId,
+          branchId: input.branchId,
+          status: "ACTIVE",
+          startedAt: input.startedAt,
+          endedAt: null,
+          studentCheckedIn: input.studentCheckedIn,
+          studentConfirmed: false,
+          studentConfirmedAt: null,
+          studentDisputedAt: null,
+          disputeReason: null,
+          odometerStartKm: input.odometerStartKm ?? null,
+          odometerEndKm: null,
+          gpsDistanceKm: null,
+          durationSeconds: null,
+          trustScore: null,
+          instructorNotes: null,
+          skills: [],
+          exceptions: [],
+          lastPointAt: null,
+          createdAt: now(),
+          updatedAt: now(),
+        };
+        lessonSessions.push(session);
+        return session;
+      },
+      async getById(id) {
+        return lessonSessions.find((s) => s.id === id) ?? null;
+      },
+      async getByLessonId(lessonId) {
+        return lessonSessions.find((s) => s.lessonId === lessonId) ?? null;
+      },
+      async listActive(branchId) {
+        return lessonSessions.filter(
+          (s) => (s.status === "ACTIVE" || s.status === "SIGNAL_LOST") && (!branchId || s.branchId === branchId),
+        );
+      },
+      async update(id, input) {
+        const session = lessonSessions.find((s) => s.id === id);
+        if (!session) return null;
+        Object.assign(session, input, { updatedAt: now() });
+        return session;
+      },
+      async addGpsPoints(sessionId, points) {
+        let inserted = 0;
+        let duplicates = 0;
+        for (const point of points) {
+          if (gpsPoints.some((p) => p.sessionId === sessionId && p.seq === point.seq)) {
+            duplicates += 1;
+            continue;
+          }
+          gpsPoints.push({ ...point, sessionId, uploadedAt: now() });
+          inserted += 1;
+        }
+        return { inserted, duplicates };
+      },
+      async listGpsPoints(sessionId) {
+        return gpsPoints
+          .filter((p) => p.sessionId === sessionId)
+          .sort((a, b) => a.seq - b.seq || Date.parse(a.timestamp) - Date.parse(b.timestamp));
       },
     },
   };

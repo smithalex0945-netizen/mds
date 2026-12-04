@@ -1,52 +1,251 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
 import {
+  ConfirmLessonSessionSchema,
+  DisputeLessonSessionSchema,
   EndLessonSessionSchema,
   GpsBatchSchema,
   StartLessonSessionSchema,
 } from "@mds/shared";
-import { processLessonGps } from "../services/gps-processing.service";
-import { requireRoles } from "../plugins/auth";
+import { canAccessBranch, forbidBranch, requireRoles } from "../plugins/auth";
+import { ConflictError, type LessonRecord, type LessonSessionRecord, type Repositories } from "../repositories/types";
+import { sessionView, summarizeSession } from "../services/lesson-session.service";
 
-/**
- * In-memory vertical slice. The Prisma schema is the persistence foundation;
- * these endpoints prove request validation and GPS processing before DB wiring.
- * Stage 3 will persist sessions; Stage 2 protects them with real auth/RBAC.
- */
-export function registerLessonSessionRoutes(app: FastifyInstance): void {
-  app.post("/lesson-sessions/start", { preHandler: requireRoles("INSTRUCTOR", "OWNER") }, async (request) => {
+const IdParamsSchema = z.object({ id: z.string().min(1) });
+const SESSION_WRITE_ROLES = ["INSTRUCTOR", "OWNER"] as const;
+const SESSION_READ_ROLES = ["OWNER", "BRANCH_MANAGER", "FRONT_DESK", "INSTRUCTOR"] as const;
+const CONFIRM_ROLES = ["STUDENT", "OWNER", "BRANCH_MANAGER", "FRONT_DESK"] as const;
+const SIGNAL_LOST_AFTER_SECONDS = 180;
+
+async function notFound(reply: FastifyReply, entity: string): Promise<void> {
+  await reply.code(404).send({ error: "NOT_FOUND", message: `${entity} not found` });
+}
+
+async function badRequest(reply: FastifyReply, message: string): Promise<void> {
+  await reply.code(400).send({ error: "VALIDATION_ERROR", message });
+}
+
+async function conflict(reply: FastifyReply, message: string): Promise<void> {
+  await reply.code(409).send({ error: "CONFLICT", message });
+}
+
+/** INSTRUCTOR may act only on own lessons; OWNER may act on any. */
+async function instructorMayAct(repos: Repositories, request: FastifyRequest, lesson: LessonRecord): Promise<boolean> {
+  if (request.user!.role === "OWNER") return true;
+  const instructor = await repos.instructors.findByUserId(request.user!.id);
+  return instructor?.id === lesson.instructorId;
+}
+
+async function loadSessionContext(
+  repos: Repositories,
+  reply: FastifyReply,
+  sessionId: string,
+): Promise<{ session: LessonSessionRecord; lesson: LessonRecord } | null> {
+  const session = await repos.lessonSessions.getById(sessionId);
+  if (!session) {
+    await notFound(reply, "Lesson session");
+    return null;
+  }
+  const lesson = await repos.lessons.getById(session.lessonId);
+  if (!lesson) {
+    await notFound(reply, "Lesson");
+    return null;
+  }
+  return { session, lesson };
+}
+
+export function registerLessonSessionRoutes(app: FastifyInstance, repos: Repositories): void {
+  app.post("/lesson-sessions/start", { preHandler: requireRoles(...SESSION_WRITE_ROLES) }, async (request, reply) => {
     const payload = StartLessonSessionSchema.parse(request.body);
-    return {
-      demo: true,
-      sessionId: `session-${payload.lessonId}`,
-      status: "ACTIVE",
-      verificationLevel: "L2",
-      startedAt: new Date().toISOString(),
-    };
+    const lesson = await repos.lessons.getById(payload.lessonId);
+    if (!lesson) return notFound(reply, "Lesson");
+    if (!canAccessBranch(request.user!, lesson.branchId)) return forbidBranch(reply);
+    if (!(await instructorMayAct(repos, request, lesson))) return forbidBranch(reply);
+    if (lesson.status !== "SCHEDULED") {
+      return conflict(reply, `Lesson is ${lesson.status}; only SCHEDULED lessons can start`);
+    }
+    if (payload.studentCheckInCode !== lesson.checkInCode) {
+      return badRequest(reply, "Student check-in code does not match this lesson");
+    }
+    try {
+      const session = await repos.lessonSessions.create({
+        lessonId: lesson.id,
+        instructorId: lesson.instructorId,
+        studentId: lesson.studentId,
+        vehicleId: lesson.vehicleId,
+        branchId: lesson.branchId,
+        startedAt: payload.startedAt ?? new Date().toISOString(),
+        studentCheckedIn: true,
+        odometerStartKm: payload.odometerStartKm ?? null,
+      });
+      await repos.lessons.update(lesson.id, { status: "IN_PROGRESS" });
+      return reply.code(201).send({ data: sessionView(session) });
+    } catch (error) {
+      if (error instanceof ConflictError) return conflict(reply, error.message);
+      throw error;
+    }
   });
 
-  app.post("/lesson-sessions/gps-points", { preHandler: requireRoles("INSTRUCTOR", "OWNER") }, async (request) => {
+  app.post("/lesson-sessions/gps-points", { preHandler: requireRoles(...SESSION_WRITE_ROLES) }, async (request, reply) => {
     const payload = GpsBatchSchema.parse(request.body);
-    const result = processLessonGps(payload.points, true, false);
+    const ctx = await loadSessionContext(repos, reply, payload.sessionId);
+    if (!ctx) return;
+    if (!canAccessBranch(request.user!, ctx.lesson.branchId)) return forbidBranch(reply);
+    if (!(await instructorMayAct(repos, request, ctx.lesson))) return forbidBranch(reply);
+    if (ctx.session.status !== "ACTIVE" && ctx.session.status !== "SIGNAL_LOST") {
+      return conflict(reply, `Session is ${ctx.session.status}; GPS points are accepted only for active sessions`);
+    }
+    const { inserted, duplicates } = await repos.lessonSessions.addGpsPoints(ctx.session.id, payload.points);
+    const summary = await summarizeSession(repos, ctx.session, ctx.lesson);
     return {
-      demo: true,
-      sessionId: payload.sessionId,
-      acceptedCount: result.acceptedPoints.length,
-      rejectedCount: result.rejectedPoints.length,
-      distanceKm: Number(result.distanceKm.toFixed(3)),
-      durationSeconds: result.durationSeconds,
-      trustScore: result.trustScore,
-      exceptions: result.exceptions,
+      data: {
+        sessionId: ctx.session.id,
+        insertedCount: inserted,
+        duplicateCount: duplicates,
+        acceptedCount: summary.acceptedCount,
+        rejectedCount: summary.rejectedCount,
+        distanceKm: summary.distanceKm,
+        durationSeconds: summary.durationSeconds,
+        trustScore: summary.trustScore,
+        exceptions: summary.exceptions,
+        lastPointAt: summary.lastPointAt,
+      },
     };
   });
 
-  app.post("/lesson-sessions/end", { preHandler: requireRoles("INSTRUCTOR", "OWNER") }, async (request) => {
+  app.post("/lesson-sessions/end", { preHandler: requireRoles(...SESSION_WRITE_ROLES) }, async (request, reply) => {
     const payload = EndLessonSessionSchema.parse(request.body);
-    return {
-      demo: true,
-      sessionId: payload.sessionId,
+    const ctx = await loadSessionContext(repos, reply, payload.sessionId);
+    if (!ctx) return;
+    if (!canAccessBranch(request.user!, ctx.lesson.branchId)) return forbidBranch(reply);
+    if (!(await instructorMayAct(repos, request, ctx.lesson))) return forbidBranch(reply);
+    if (ctx.session.status !== "ACTIVE" && ctx.session.status !== "SIGNAL_LOST") {
+      return conflict(reply, `Session is ${ctx.session.status}; only active sessions can end`);
+    }
+    if (
+      payload.odometerEndKm !== undefined &&
+      ctx.session.odometerStartKm !== null &&
+      payload.odometerEndKm < ctx.session.odometerStartKm
+    ) {
+      return badRequest(reply, "odometerEndKm cannot be less than odometerStartKm");
+    }
+    const endedAt = payload.endedAt ?? new Date().toISOString();
+    if (Date.parse(endedAt) < Date.parse(ctx.session.startedAt)) {
+      return badRequest(reply, "endedAt cannot be before startedAt");
+    }
+    const updated = await repos.lessonSessions.update(ctx.session.id, {
       status: "COMPLETED",
-      skillsRecorded: payload.skills.length,
-      endedAt: new Date().toISOString(),
-    };
+      endedAt,
+      skills: payload.skills,
+      instructorNotes: payload.instructorNotes ?? null,
+      odometerEndKm: payload.odometerEndKm ?? ctx.session.odometerEndKm,
+    });
+    await repos.lessons.update(ctx.lesson.id, { status: "COMPLETED" });
+    const summary = await summarizeSession(repos, updated!, ctx.lesson);
+    const fresh = await repos.lessonSessions.getById(ctx.session.id);
+    return { data: sessionView(fresh!, summary) };
+  });
+
+  app.post("/lesson-sessions/confirm", { preHandler: requireRoles(...CONFIRM_ROLES) }, async (request, reply) => {
+    const payload = ConfirmLessonSessionSchema.parse(request.body);
+    const ctx = await loadSessionContext(repos, reply, payload.sessionId);
+    if (!ctx) return;
+    if (!canAccessBranch(request.user!, ctx.lesson.branchId)) return forbidBranch(reply);
+    if (request.user!.role === "STUDENT") {
+      const student = await repos.students.getById(ctx.session.studentId);
+      if (student?.userId && student.userId !== request.user!.id) return forbidBranch(reply);
+    }
+    if (ctx.session.status !== "COMPLETED") {
+      return conflict(reply, `Session is ${ctx.session.status}; only completed sessions can be confirmed`);
+    }
+    const updated = await repos.lessonSessions.update(ctx.session.id, {
+      studentConfirmed: true,
+      studentConfirmedAt: new Date().toISOString(),
+    });
+    const summary = await summarizeSession(repos, updated!, ctx.lesson);
+    const fresh = await repos.lessonSessions.getById(ctx.session.id);
+    return { data: sessionView(fresh!, summary) };
+  });
+
+  app.post("/lesson-sessions/dispute", { preHandler: requireRoles(...CONFIRM_ROLES) }, async (request, reply) => {
+    const payload = DisputeLessonSessionSchema.parse(request.body);
+    const ctx = await loadSessionContext(repos, reply, payload.sessionId);
+    if (!ctx) return;
+    if (!canAccessBranch(request.user!, ctx.lesson.branchId)) return forbidBranch(reply);
+    if (request.user!.role === "STUDENT") {
+      const student = await repos.students.getById(ctx.session.studentId);
+      if (student?.userId && student.userId !== request.user!.id) return forbidBranch(reply);
+    }
+    if (ctx.session.status !== "COMPLETED") {
+      return conflict(reply, `Session is ${ctx.session.status}; only completed sessions can be disputed`);
+    }
+    const updated = await repos.lessonSessions.update(ctx.session.id, {
+      status: "DISPUTED",
+      studentConfirmed: false,
+      studentDisputedAt: new Date().toISOString(),
+      disputeReason: payload.reason,
+    });
+    const summary = await summarizeSession(repos, updated!, ctx.lesson);
+    const fresh = await repos.lessonSessions.getById(ctx.session.id);
+    return { data: sessionView(fresh!, summary) };
+  });
+
+  app.get("/lesson-sessions/live", { preHandler: requireRoles(...SESSION_READ_ROLES) }, async (request, reply) => {
+    const user = request.user!;
+    let branchId: string | undefined;
+    if (user.role === "OWNER") {
+      branchId = undefined;
+    } else if (user.branchId) {
+      branchId = user.branchId;
+    } else {
+      return forbidBranch(reply);
+    }
+    let sessions = await repos.lessonSessions.listActive(branchId);
+    if (user.role === "INSTRUCTOR") {
+      const instructor = await repos.instructors.findByUserId(user.id);
+      sessions = sessions.filter((s) => s.instructorId === instructor?.id);
+    }
+    const nowMs = Date.now();
+    const data = [];
+    for (const session of sessions) {
+      const points = await repos.lessonSessions.listGpsPoints(session.id);
+      const last = points[points.length - 1];
+      const lastPointAt = last?.timestamp ?? session.lastPointAt;
+      const ageSeconds = lastPointAt ? Math.max(0, Math.round((nowMs - Date.parse(lastPointAt)) / 1000)) : null;
+      const stale = ageSeconds === null || ageSeconds > SIGNAL_LOST_AFTER_SECONDS;
+      data.push({
+        ...sessionView(session),
+        status: stale ? "SIGNAL_LOST" : session.status,
+        elapsedSeconds: Math.max(0, Math.round((nowMs - Date.parse(session.startedAt)) / 1000)),
+        distanceKm: session.gpsDistanceKm,
+        lastLocation: last ? { latitude: last.latitude, longitude: last.longitude, timestamp: last.timestamp } : null,
+        lastPointAt,
+        dataAgeSeconds: ageSeconds,
+        stale,
+      });
+    }
+    return { data };
+  });
+
+  app.get("/lesson-sessions/:id", { preHandler: requireRoles(...SESSION_READ_ROLES) }, async (request, reply) => {
+    const { id } = IdParamsSchema.parse(request.params);
+    const ctx = await loadSessionContext(repos, reply, id);
+    if (!ctx) return;
+    if (!canAccessBranch(request.user!, ctx.lesson.branchId)) return forbidBranch(reply);
+    if (request.user!.role === "INSTRUCTOR" && !(await instructorMayAct(repos, request, ctx.lesson))) {
+      return forbidBranch(reply);
+    }
+    const points = await repos.lessonSessions.listGpsPoints(ctx.session.id);
+    return { data: { ...sessionView(ctx.session), gpsPointCount: points.length } };
+  });
+
+  app.get("/lessons/:id/session", { preHandler: requireRoles(...SESSION_READ_ROLES) }, async (request, reply) => {
+    const { id } = IdParamsSchema.parse(request.params);
+    const lesson = await repos.lessons.getById(id);
+    if (!lesson) return notFound(reply, "Lesson");
+    if (!canAccessBranch(request.user!, lesson.branchId)) return forbidBranch(reply);
+    const session = await repos.lessonSessions.getByLessonId(id);
+    if (!session) return notFound(reply, "Lesson session");
+    return { data: sessionView(session) };
   });
 }

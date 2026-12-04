@@ -30,10 +30,49 @@ export const GpsBatchSchema = z.object({
   points: z.array(GpsPointSchema).min(1).max(1000),
 });
 
+export const LessonStatusSchema = z.enum(["SCHEDULED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "NO_SHOW"]);
+
+export const LessonCreateSchema = z
+  .object({
+    branchId: z.string().min(1),
+    instructorId: z.string().min(1),
+    studentId: z.string().min(1),
+    vehicleId: z.string().min(1),
+    studentCourseId: z.string().min(1).optional(),
+    startsAt: z.string().datetime(),
+    endsAt: z.string().datetime(),
+    plannedKm: z.number().nonnegative().max(500).optional(),
+  })
+  .refine((value) => Date.parse(value.endsAt) > Date.parse(value.startsAt), {
+    message: "endsAt must be after startsAt",
+    path: ["endsAt"],
+  });
+
+export const LessonUpdateSchema = z
+  .object({
+    branchId: z.string().min(1).optional(),
+    instructorId: z.string().min(1).optional(),
+    studentId: z.string().min(1).optional(),
+    vehicleId: z.string().min(1).optional(),
+    studentCourseId: z.string().min(1).nullable().optional(),
+    startsAt: z.string().datetime().optional(),
+    endsAt: z.string().datetime().optional(),
+    plannedKm: z.number().nonnegative().max(500).nullable().optional(),
+    status: LessonStatusSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      value.startsAt === undefined ||
+      value.endsAt === undefined ||
+      Date.parse(value.endsAt) > Date.parse(value.startsAt),
+    { message: "endsAt must be after startsAt", path: ["endsAt"] },
+  );
+
 export const StartLessonSessionSchema = z.object({
   lessonId: z.string().min(1),
   studentCheckInCode: z.string().min(4).max(12),
   odometerStartKm: z.number().nonnegative().optional(),
+  startedAt: z.string().datetime().optional(),
 });
 
 export const EndLessonSessionSchema = z.object({
@@ -41,6 +80,16 @@ export const EndLessonSessionSchema = z.object({
   skills: z.array(z.string().min(1)).max(30),
   instructorNotes: z.string().max(2000).optional(),
   odometerEndKm: z.number().nonnegative().optional(),
+  endedAt: z.string().datetime().optional(),
+});
+
+export const ConfirmLessonSessionSchema = z.object({
+  sessionId: z.string().min(1),
+});
+
+export const DisputeLessonSessionSchema = z.object({
+  sessionId: z.string().min(1),
+  reason: z.string().min(1).max(2000),
 });
 
 export const LoginSchema = z.object({
@@ -112,6 +161,10 @@ export const EnrolmentCreateSchema = z.object({
   courseId: z.string().min(1),
 });
 
+export type LessonCreatePayload = z.infer<typeof LessonCreateSchema>;
+export type LessonUpdatePayload = z.infer<typeof LessonUpdateSchema>;
+export type ConfirmLessonSessionPayload = z.infer<typeof ConfirmLessonSessionSchema>;
+export type DisputeLessonSessionPayload = z.infer<typeof DisputeLessonSessionSchema>;
 export type GpsBatchPayload = z.infer<typeof GpsBatchSchema>;
 export type StartLessonSessionPayload = z.infer<typeof StartLessonSessionSchema>;
 export type EndLessonSessionPayload = z.infer<typeof EndLessonSessionSchema>;

@@ -1,4 +1,4 @@
-import type { UserRole } from "@mds/shared";
+import type { GpsPointInput, LessonSessionStatus, LessonStatus, UserRole } from "@mds/shared";
 
 export interface Page<T> {
   data: T[];
@@ -93,6 +93,55 @@ export interface EnrolmentRecord {
   completedAt: string | null;
 }
 
+export interface LessonRecord {
+  id: string;
+  branchId: string;
+  instructorId: string;
+  studentId: string;
+  vehicleId: string;
+  studentCourseId: string | null;
+  startsAt: string;
+  endsAt: string;
+  plannedKm: number | null;
+  status: LessonStatus;
+  checkInCode: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LessonSessionRecord {
+  id: string;
+  lessonId: string;
+  instructorId: string;
+  studentId: string;
+  vehicleId: string;
+  branchId: string;
+  status: LessonSessionStatus;
+  startedAt: string;
+  endedAt: string | null;
+  studentCheckedIn: boolean;
+  studentConfirmed: boolean;
+  studentConfirmedAt: string | null;
+  studentDisputedAt: string | null;
+  disputeReason: string | null;
+  odometerStartKm: number | null;
+  odometerEndKm: number | null;
+  gpsDistanceKm: number | null;
+  durationSeconds: number | null;
+  trustScore: number | null;
+  instructorNotes: string | null;
+  skills: string[];
+  exceptions: string[];
+  lastPointAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GpsPointRecord extends GpsPointInput {
+  sessionId: string;
+  uploadedAt: string;
+}
+
 export class ConflictError extends Error {
   constructor(message: string) {
     super(message);
@@ -128,6 +177,7 @@ export interface BranchRepository {
 export interface InstructorRepository {
   list(query: ListQuery): Promise<Page<InstructorRecord>>;
   getById(id: string): Promise<InstructorRecord | null>;
+  findByUserId(userId: string): Promise<InstructorRecord | null>;
   create(input: {
     name: string;
     email: string;
@@ -171,6 +221,70 @@ export interface EnrolmentRepository {
   create(input: { studentId: string; courseId: string }): Promise<EnrolmentRecord>;
 }
 
+export interface LessonListQuery extends ListQuery {
+  instructorId?: string;
+  studentId?: string;
+  vehicleId?: string;
+  status?: LessonStatus;
+  from?: string;
+  to?: string;
+}
+
+export interface LessonRepository {
+  list(query: LessonListQuery): Promise<Page<LessonRecord>>;
+  getById(id: string): Promise<LessonRecord | null>;
+  create(input: {
+    branchId: string;
+    instructorId: string;
+    studentId: string;
+    vehicleId: string;
+    studentCourseId?: string | null;
+    startsAt: string;
+    endsAt: string;
+    plannedKm?: number | null;
+  }): Promise<LessonRecord>;
+  update(
+    id: string,
+    input: Partial<{
+      branchId: string;
+      instructorId: string;
+      studentId: string;
+      vehicleId: string;
+      studentCourseId: string | null;
+      startsAt: string;
+      endsAt: string;
+      plannedKm: number | null;
+      status: LessonStatus;
+    }>,
+  ): Promise<LessonRecord | null>;
+  findOverlapping(input: {
+    instructorId: string;
+    vehicleId: string;
+    startsAt: string;
+    endsAt: string;
+    excludeLessonId?: string;
+  }): Promise<LessonRecord[]>;
+}
+
+export interface LessonSessionRepository {
+  create(input: {
+    lessonId: string;
+    instructorId: string;
+    studentId: string;
+    vehicleId: string;
+    branchId: string;
+    startedAt: string;
+    studentCheckedIn: boolean;
+    odometerStartKm?: number | null;
+  }): Promise<LessonSessionRecord>;
+  getById(id: string): Promise<LessonSessionRecord | null>;
+  getByLessonId(lessonId: string): Promise<LessonSessionRecord | null>;
+  listActive(branchId?: string): Promise<LessonSessionRecord[]>;
+  update(id: string, input: Partial<Omit<LessonSessionRecord, "id" | "createdAt">>): Promise<LessonSessionRecord | null>;
+  addGpsPoints(sessionId: string, points: GpsPointInput[]): Promise<{ inserted: number; duplicates: number }>;
+  listGpsPoints(sessionId: string): Promise<GpsPointRecord[]>;
+}
+
 export interface Repositories {
   users: UserRepository;
   refreshTokens: RefreshTokenRepository;
@@ -180,6 +294,8 @@ export interface Repositories {
   vehicles: VehicleRepository;
   courses: CourseRepository;
   enrolments: EnrolmentRepository;
+  lessons: LessonRepository;
+  lessonSessions: LessonSessionRepository;
   /** "prisma" in production wiring, "memory" for local dev/tests. */
   kind: "prisma" | "memory";
 }

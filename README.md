@@ -132,8 +132,12 @@ Endpoints:
 - `GET|POST /api/vehicles`, `GET|PATCH /api/vehicles/:id`
 - `GET|POST /api/courses`, `GET|PATCH /api/courses/:id`
 - `GET|POST /api/enrolments`
-- `GET /api/lessons` (demo read until Stage 3)
-- `POST /api/lesson-sessions/start`, `POST /api/lesson-sessions/gps-points`, `POST /api/lesson-sessions/end` (instructor/owner only; persistence lands in Stage 3)
+- `GET|POST /api/lessons`, `GET|PATCH /api/lessons/:id` (Stage 3: scheduling with instructor/vehicle overlap conflicts, lifecycle `SCHEDULED → IN_PROGRESS → COMPLETED`, `CANCELLED`, `NO_SHOW`)
+- `POST /api/lesson-sessions/start` (student check-in code required), `POST /api/lesson-sessions/gps-points` (batch ingestion with session+seq dedupe), `POST /api/lesson-sessions/end` (skills, notes, odometer)
+- `POST /api/lesson-sessions/confirm`, `POST /api/lesson-sessions/dispute`
+- `GET /api/lesson-sessions/live` (active sessions with last location, elapsed time, distance so far, data freshness), `GET /api/lesson-sessions/:id`, `GET /api/lessons/:id/session`
+
+**Stage 3** persists lessons, sessions, and GPS points through the repository layer (Prisma/PostGIS schema extended with lesson check-in codes and session summary fields; in-memory implementation used by tests). GPS summaries use the shared processor: accuracy filtering, impossible-speed rejection, stationary-drift suppression, haversine distance, and a trust score with exception flags (`MOCK_LOCATION`, `GPS_GAP`, `SHORT_LESSON`, `ODOMETER_MISMATCH`, missing check-in/confirmation, and more). Prisma live-database behaviour remains unverified until migrations run against a real Postgres/PostGIS instance.
 
 ## Pilot gates
 
@@ -149,10 +153,8 @@ Before expanding beyond a one-branch pilot:
 
 ## Next engineering steps
 
-1. Stage 3: persist lessons/sessions/GPS points, scheduling, and trust-score exceptions.
-2. Add Prisma migrations and run the API against a real Postgres/PostGIS database.
-3. Add SQLite-backed mobile offline storage.
-4. Add API upload sync from the mobile queue.
-5. Integrate MapLibre for live routes and replay.
-6. Add student confirmation and dispute flow.
-7. Test background GPS on actual pilot instructor phones.
+1. Stage 4: owner dashboard integration against the Stage 2/3 APIs.
+2. Stage 5: instructor mobile integration (lesson flow, GPS upload sync, SQLite offline queue).
+3. Add Prisma migrations and run the API against a real Postgres/PostGIS database.
+4. Integrate MapLibre for live routes and replay.
+5. Test background GPS on actual pilot instructor phones.
