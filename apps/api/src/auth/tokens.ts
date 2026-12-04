@@ -1,13 +1,23 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import type { UserRole } from "@mds/shared";
+import { UserRoleSchema, type UserRole } from "@mds/shared";
 
 export interface AccessTokenClaims {
   sub: string;
   email: string;
   role: UserRole;
   branchId: string | null;
+  /** Token version; bumped on password change / forced sign-out. */
+  tv: number;
+  iss: string;
+  aud: string;
   iat: number;
   exp: number;
+}
+
+export interface JwtOptions {
+  issuer: string;
+  audience: string;
+  keyId: string;
 }
 
 function base64UrlEncode(input: Buffer | string): string {
@@ -20,18 +30,19 @@ function sign(signingInput: string, secret: string): string {
 
 /**
  * Minimal HS256 JWT signing/verification built on Node crypto.
- * Only HS256 is accepted; signature comparison is timing-safe and expiry is
- * always checked. Keep this surface small and covered by tests.
+ * Only HS256 is accepted; signature comparison is timing-safe and expiry,
+ * issuer, audience, key id, and role are always checked.
  */
 export function signAccessToken(
-  claims: Omit<AccessTokenClaims, "iat" | "exp">,
+  claims: Omit<AccessTokenClaims, "iat" | "exp" | "iss" | "aud">,
   secret: string,
   ttlSeconds: number,
+  jwt: JwtOptions,
   nowSeconds: number = Math.floor(Date.now() / 1000),
 ): string {
-  const header = base64UrlEncode(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const header = base64UrlEncode(JSON.stringify({ alg: "HS256", typ: "JWT", kid: jwt.keyId }));
   const payload = base64UrlEncode(
-    JSON.stringify({ ...claims, iat: nowSeconds, exp: nowSeconds + ttlSeconds }),
+    JSON.stringify({ ...claims, iss: jwt.issuer, aud: jwt.audience, iat: nowSeconds, exp: nowSeconds + ttlSeconds }),
   );
   const signingInput = `${header}.${payload}`;
   return `${signingInput}.${sign(signingInput, secret)}`;
@@ -40,6 +51,7 @@ export function signAccessToken(
 export function verifyAccessToken(
   token: string,
   secret: string,
+  jwt: JwtOptions,
   nowSeconds: number = Math.floor(Date.now() / 1000),
 ): AccessTokenClaims | null {
   const parts = token.split(".");
@@ -57,11 +69,16 @@ export function verifyAccessToken(
   try {
     const headerJson = JSON.parse(Buffer.from(header, "base64url").toString("utf8")) as {
       alg?: string;
+      kid?: string;
     };
-    if (headerJson.alg !== "HS256") return null;
+    if (headerJson.alg !== "HS256" || headerJson.kid !== jwt.keyId) return null;
     const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as AccessTokenClaims;
     if (typeof claims.exp !== "number" || claims.exp <= nowSeconds) return null;
-    if (typeof claims.sub !== "string" || typeof claims.role !== "string") return null;
+    if (claims.iss !== jwt.issuer || claims.aud !== jwt.audience) return null;
+    if (typeof claims.sub !== "string" || claims.sub.length === 0) return null;
+    if (!UserRoleSchema.safeParse(claims.role).success) return null;
+    if (typeof claims.tv !== "number" || !Number.isInteger(claims.tv) || claims.tv < 1) return null;
+    if (claims.branchId !== null && typeof claims.branchId !== "string") return null;
     return claims;
   } catch {
     return null;

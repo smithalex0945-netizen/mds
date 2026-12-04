@@ -27,6 +27,18 @@ const EnvSchema = z.object({
   JWT_SECRET: z.string().optional(),
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   JWT_REFRESH_TTL_DAYS: z.coerce.number().int().positive().default(30),
+  JWT_ISSUER: z.string().min(1).default("mds-api"),
+  JWT_AUDIENCE: z.string().min(1).default("mds-clients"),
+  JWT_KEY_ID: z.string().min(1).default("v1"),
+  // Web refresh-cookie SameSite mode. Use "none" only for cross-site
+  // dashboard/API deployments (requires HTTPS); "lax" suits same-site.
+  REFRESH_COOKIE_SAMESITE: z.enum(["lax", "strict", "none"]).default("lax"),
+  // Reject plain-HTTP API requests. Defaults on in production; only disable
+  // behind a TLS-terminating proxy that rewrites the scheme correctly.
+  REQUIRE_HTTPS: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === "true")),
   // When set, Prisma repositories are used. When unset, in-memory repositories
   // back the API (local development and tests only). Required in production.
   DATABASE_URL: z.string().min(1).optional(),
@@ -39,13 +51,25 @@ const EnvSchema = z.object({
   BODY_LIMIT_BYTES: z.coerce.number().int().min(1024).max(10 * 1024 * 1024).default(1024 * 1024),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(20),
+  AUTH_ACCOUNT_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
   GPS_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(120),
+  GLOBAL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(600),
+  SESSION_START_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
+  // Hard cap on stored GPS points per session; bounds summarisation cost.
+  GPS_MAX_POINTS_PER_SESSION: z.coerce.number().int().positive().max(100_000).default(5000),
+  // Raw GPS retention window used by the documented deletion job.
+  GPS_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
   // Seeds clearly-marked demo users/data into in-memory repositories.
   // Refused in production.
   SEED_DEMO_USERS: booleanFromString,
 });
 
-export type Env = z.infer<typeof EnvSchema> & { jwtSecret: string; corsOrigins: string[] };
+export type Env = z.infer<typeof EnvSchema> & {
+  jwtSecret: string;
+  corsOrigins: string[];
+  requireHttps: boolean;
+  jwt: { issuer: string; audience: string; keyId: string };
+};
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = EnvSchema.parse(source);
@@ -64,6 +88,15 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     if (corsOrigins.length === 0) {
       throw new Error("CORS_ORIGINS must list the dashboard origin(s) in production");
     }
+    if (corsOrigins.some((origin) => !origin.startsWith("https://"))) {
+      throw new Error("CORS_ORIGINS must use https:// origins in production");
+    }
+    if (parsed.REQUIRE_HTTPS === false) {
+      throw new Error("REQUIRE_HTTPS must not be false in production");
+    }
+    if (parsed.REFRESH_COOKIE_SAMESITE === "none" && corsOrigins.some((origin) => !origin.startsWith("https://"))) {
+      throw new Error("SameSite=None refresh cookies require https:// CORS origins");
+    }
     if (parsed.SEED_DEMO_USERS) {
       throw new Error("SEED_DEMO_USERS must not be true in production");
     }
@@ -73,5 +106,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     ...parsed,
     jwtSecret: parsed.JWT_SECRET ?? DEV_JWT_SECRET,
     corsOrigins: corsOrigins.length > 0 ? corsOrigins : DEFAULT_DEV_CORS_ORIGINS,
+    requireHttps: parsed.REQUIRE_HTTPS ?? parsed.NODE_ENV === "production",
+    jwt: { issuer: parsed.JWT_ISSUER, audience: parsed.JWT_AUDIENCE, keyId: parsed.JWT_KEY_ID },
   };
 }

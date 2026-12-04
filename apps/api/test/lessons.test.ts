@@ -235,13 +235,13 @@ test("another instructor cannot start someone else's lesson", async () => {
     method: "POST",
     url: "/api/instructors",
     headers: owner,
-    payload: { name: "Other Instructor", email: "other@demo.mds", password: "other-instructor-password", branchId: "branch-demo-1" },
+    payload: { name: "Other Instructor", email: "other@demo.mds", password: "OtherInstructor123", branchId: "branch-demo-1" },
   });
   assert.equal(created.statusCode, 201, created.body);
   const login = await app.inject({
     method: "POST",
     url: "/api/auth/login",
-    payload: { email: "other@demo.mds", password: "other-instructor-password" },
+    payload: { email: "other@demo.mds", password: "OtherInstructor123" },
   });
   const otherHeaders = { authorization: `Bearer ${login.json().accessToken}` };
   const started = await app.inject({

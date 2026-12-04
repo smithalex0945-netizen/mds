@@ -26,6 +26,10 @@ function normalizeApiBaseUrl(raw: string | undefined): string {
 
 export const API_BASE_URL = normalizeApiBaseUrl(process.env.EXPO_PUBLIC_API_URL);
 
+if (!__DEV__ && process.env.EXPO_PUBLIC_API_URL && !API_BASE_URL.startsWith("https://")) {
+  throw new Error("EXPO_PUBLIC_API_URL must use https:// in production builds");
+}
+
 export class ApiError extends Error {
   status: number;
   code?: string;

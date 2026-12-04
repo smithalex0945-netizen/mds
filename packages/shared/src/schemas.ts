@@ -13,8 +13,16 @@ export const PaginationQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 
+export const PasswordSchema = z
+  .string()
+  .min(12)
+  .max(200)
+  .refine((value) => /[a-z]/.test(value) && /[A-Z]/.test(value) && /[0-9]/.test(value), {
+    message: "Password must include lowercase, uppercase, and a number",
+  });
+
 export const GpsPointSchema = z.object({
-  seq: z.number().int().nonnegative(),
+  seq: z.number().int().nonnegative().max(100_000),
   timestamp: z.string().datetime(),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
@@ -70,7 +78,7 @@ export const LessonUpdateSchema = z
 
 export const StartLessonSessionSchema = z.object({
   lessonId: z.string().min(1),
-  studentCheckInCode: z.string().min(4).max(12),
+  studentCheckInCode: z.string().min(6).max(12),
   odometerStartKm: z.number().nonnegative().optional(),
   startedAt: z.string().datetime().optional(),
 });
@@ -98,7 +106,14 @@ export const LoginSchema = z.object({
 });
 
 export const RefreshTokenSchema = z.object({
-  refreshToken: z.string().min(1),
+  // Mobile clients send the token in the body; the web dashboard uses an
+  // httpOnly cookie instead and sends an empty body.
+  refreshToken: z.string().min(1).optional(),
+});
+
+export const ChangePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: PasswordSchema,
 });
 
 export const BranchCreateSchema = z.object({
@@ -114,7 +129,7 @@ export const BranchUpdateSchema = BranchCreateSchema.partial();
 export const InstructorCreateSchema = z.object({
   name: z.string().min(1).max(200),
   email: z.string().email(),
-  password: z.string().min(8).max(200),
+  password: PasswordSchema,
   branchId: z.string().min(1),
   licenceNumber: z.string().max(100).optional(),
   licenceExpiry: z.string().datetime().optional(),

@@ -1,7 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { hashPassword } from "../auth/passwords";
 import {
   ConflictError,
+  type AuditLogRecord,
   type BranchRecord,
   type CourseRecord,
   type EnrolmentRecord,
@@ -46,6 +47,7 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
   const lessons: LessonRecord[] = [];
   const lessonSessions: LessonSessionRecord[] = [];
   const gpsPoints: GpsPointRecord[] = [];
+  const auditLogs: AuditLogRecord[] = [];
 
   if (options.seedDemo) {
     branches.push(
@@ -82,6 +84,7 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         passwordHash: await hashPassword(demo.password),
         role: demo.role,
         isActive: true,
+        tokenVersion: 1,
         createdAt: now(),
         updatedAt: now(),
       };
@@ -132,10 +135,19 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           passwordHash: input.passwordHash,
           role: input.role,
           isActive: true,
+          tokenVersion: 1,
           createdAt: now(),
           updatedAt: now(),
         };
         users.push(user);
+        return user;
+      },
+      async updatePassword(id, passwordHash) {
+        const user = users.find((u) => u.id === id);
+        if (!user) return null;
+        user.passwordHash = passwordHash;
+        user.tokenVersion += 1;
+        user.updatedAt = now();
         return user;
       },
     },
@@ -144,6 +156,8 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         const record: RefreshTokenRecord = {
           id: randomUUID(),
           userId: input.userId,
+          familyId: input.familyId ?? randomUUID(),
+          replacedById: null,
           tokenHash: input.tokenHash,
           expiresAt: input.expiresAt.toISOString(),
           revokedAt: null,
@@ -155,14 +169,48 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
       async findByHash(tokenHash) {
         return refreshTokens.find((t) => t.tokenHash === tokenHash) ?? null;
       },
-      async revoke(id) {
+      async revoke(id, replacedById) {
         const record = refreshTokens.find((t) => t.id === id);
-        if (record) record.revokedAt = now();
+        if (record && !record.revokedAt) {
+          record.revokedAt = now();
+          if (replacedById) record.replacedById = replacedById;
+        }
+      },
+      async revokeFamily(familyId) {
+        for (const record of refreshTokens) {
+          if (record.familyId === familyId && !record.revokedAt) record.revokedAt = now();
+        }
+      },
+      async revokeAllForUser(userId) {
+        for (const record of refreshTokens) {
+          if (record.userId === userId && !record.revokedAt) record.revokedAt = now();
+        }
+      },
+    },
+    auditLogs: {
+      async create(input) {
+        const record: AuditLogRecord = {
+          id: randomUUID(),
+          userId: input.userId,
+          action: input.action,
+          entityType: input.entityType,
+          entityId: input.entityId ?? null,
+          metadata: input.metadata ?? null,
+          createdAt: now(),
+        };
+        auditLogs.push(record);
+        return record;
+      },
+      async list(limit = 100) {
+        return auditLogs.slice(-limit);
       },
     },
     branches: {
       async list(query) {
-        return paginate(branches.filter((b) => matchesSearch(b.name, query.search)), query);
+        return paginate(
+          branches.filter((b) => (!query.branchId || b.id === query.branchId) && matchesSearch(b.name, query.search)),
+          query,
+        );
       },
       async getById(id) {
         return branches.find((b) => b.id === id) ?? null;
@@ -203,6 +251,7 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           passwordHash: input.passwordHash,
           role: "INSTRUCTOR",
           isActive: true,
+          tokenVersion: 1,
           createdAt: now(),
           updatedAt: now(),
         };
@@ -318,7 +367,17 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
     },
     enrolments: {
       async list(query) {
-        return paginate(enrolments.filter((e) => !query.studentId || e.studentId === query.studentId), query);
+        return paginate(
+          enrolments.filter((e) => {
+            if (query.studentId && e.studentId !== query.studentId) return false;
+            if (query.branchId) {
+              const student = students.find((s) => s.id === e.studentId);
+              if (!student || student.branchId !== query.branchId) return false;
+            }
+            return true;
+          }),
+          query,
+        );
       },
       async create(input) {
         const enrolment: EnrolmentRecord = {
@@ -363,7 +422,10 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           endsAt: input.endsAt,
           plannedKm: input.plannedKm ?? null,
           status: "SCHEDULED",
-          checkInCode: String(Math.floor(100000 + Math.random() * 900000)),
+          checkInCode: String(randomInt(100000, 1000000)),
+          checkInExpiresAt: new Date(Date.parse(input.endsAt) + 30 * 60_000).toISOString(),
+          checkInAttempts: 0,
+          checkInLockedUntil: null,
           createdAt: now(),
           updatedAt: now(),
         };
@@ -374,6 +436,9 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         const lesson = lessons.find((l) => l.id === id);
         if (!lesson) return null;
         Object.assign(lesson, input, { updatedAt: now() });
+        if (input.endsAt && input.checkInExpiresAt === undefined) {
+          lesson.checkInExpiresAt = new Date(Date.parse(input.endsAt) + 30 * 60_000).toISOString();
+        }
         return lesson;
       },
       async findOverlapping(input) {
@@ -458,6 +523,23 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         return gpsPoints
           .filter((p) => p.sessionId === sessionId)
           .sort((a, b) => a.seq - b.seq || Date.parse(a.timestamp) - Date.parse(b.timestamp));
+      },
+      async countGpsPoints(sessionId) {
+        return gpsPoints.filter((p) => p.sessionId === sessionId).length;
+      },
+      async getLastGpsPoint(sessionId) {
+        const points = gpsPoints
+          .filter((p) => p.sessionId === sessionId)
+          .sort((a, b) => a.seq - b.seq || Date.parse(a.timestamp) - Date.parse(b.timestamp));
+        return points[points.length - 1] ?? null;
+      },
+      async deleteGpsPointsBefore(cutoffIso) {
+        const cutoff = Date.parse(cutoffIso);
+        const before = gpsPoints.length;
+        for (let i = gpsPoints.length - 1; i >= 0; i -= 1) {
+          if (Date.parse(gpsPoints[i]!.timestamp) < cutoff) gpsPoints.splice(i, 1);
+        }
+        return before - gpsPoints.length;
       },
     },
   };

@@ -4,20 +4,15 @@ import type { Repositories } from "../repositories/types";
 
 const READY_TIMEOUT_MS = 2_000;
 
-export function registerHealthRoutes(app: FastifyInstance, repositories: Repositories, env: Env): void {
-  // Liveness: the process is up. Never touches the database.
-  app.get("/health", async () => ({
-    status: "ok",
-    service: "mds-api",
-    environment: env.NODE_ENV,
-    repositories: repositories.kind,
-    uptimeSeconds: Math.round(process.uptime()),
-    timestamp: new Date().toISOString(),
-  }));
+export function registerHealthRoutes(app: FastifyInstance, repositories: Repositories, _env: Env): void {
+  // Liveness: the process is up. Never touches the database and discloses
+  // nothing beyond up/down.
+  app.get("/health", async () => ({ status: "ok" }));
 
   // Readiness: dependencies answer. Load balancers / deploy checks should
-  // use this; a 503 here means "do not send traffic yet".
-  app.get("/ready", async (_request, reply) => {
+  // use this; a 503 here means "do not send traffic yet". Internal detail
+  // (repository kind, DB errors) stays in server logs, not the response.
+  app.get("/ready", async (request, reply) => {
     const started = Date.now();
     try {
       const check = await Promise.race([
@@ -26,21 +21,16 @@ export function registerHealthRoutes(app: FastifyInstance, repositories: Reposit
           setTimeout(() => reject(new Error("readiness check timed out")), READY_TIMEOUT_MS),
         ),
       ]);
-      const body = {
+      if (!check.ok) request.log.warn({ detail: check.detail }, "readiness check failed");
+      return reply.code(check.ok ? 200 : 503).send({
         status: check.ok ? "ready" : "not_ready",
-        service: "mds-api",
-        repositories: repositories.kind,
-        database: check.detail,
         latencyMs: Date.now() - started,
         timestamp: new Date().toISOString(),
-      };
-      return reply.code(check.ok ? 200 : 503).send(body);
+      });
     } catch (error) {
+      request.log.warn({ err: error }, "readiness check failed");
       return reply.code(503).send({
         status: "not_ready",
-        service: "mds-api",
-        repositories: repositories.kind,
-        database: error instanceof Error ? error.message : "readiness check failed",
         latencyMs: Date.now() - started,
         timestamp: new Date().toISOString(),
       });

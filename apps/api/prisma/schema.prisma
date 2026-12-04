@@ -86,6 +86,7 @@ model User {
   passwordHash String?
   role         UserRole
   isActive     Boolean     @default(true)
+  tokenVersion Int         @default(1)
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
   instructor   Instructor?
@@ -98,15 +99,18 @@ model User {
 }
 
 model RefreshToken {
-  id        String    @id @default(cuid())
-  userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tokenHash String    @unique
-  expiresAt DateTime
-  revokedAt DateTime?
-  createdAt DateTime  @default(now())
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyId     String    @default(cuid())
+  replacedById String?
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
 
   @@index([userId])
+  @@index([familyId])
   @@map("refresh_tokens")
 }
 
@@ -205,6 +209,9 @@ model Lesson {
   endsAt          DateTime
   plannedKm       Float?
   checkInCode     String?
+  checkInExpiresAt DateTime?
+  checkInAttempts Int             @default(0)
+  checkInLockedUntil DateTime?
   status          LessonStatus    @default(SCHEDULED)
   session         LessonSession?
   createdAt       DateTime        @default(now())

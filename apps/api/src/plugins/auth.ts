@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { UserRole } from "@mds/shared";
 import { verifyAccessToken } from "../auth/tokens";
 import type { Env } from "../config/env";
+import type { Repositories } from "../repositories/types";
 
 export interface AuthUser {
   id: string;
@@ -17,25 +18,27 @@ declare module "fastify" {
 }
 
 /**
- * Verifies `Authorization: Bearer <JWT>` on every request when present and
- * populates `request.user`. Route-level guards decide whether auth is
- * required; public routes (health, login, refresh) stay reachable.
+ * Verifies `Authorization: Bearer <JWT>` when present and populates
+ * `request.user` from the *current* user record, so deactivation, role
+ * changes, branch moves, and password changes (tokenVersion bump) take
+ * effect immediately instead of at access-token expiry.
  */
-export function registerAuth(app: FastifyInstance, env: Env): void {
+export function registerAuth(app: FastifyInstance, env: Env, repos: Repositories): void {
   app.decorateRequest("user", undefined);
 
   app.addHook("onRequest", async (request: FastifyRequest) => {
     const header = request.headers.authorization;
     if (!header?.startsWith("Bearer ")) return;
-    const claims = verifyAccessToken(header.slice("Bearer ".length), env.jwtSecret);
-    if (claims) {
-      request.user = {
-        id: claims.sub,
-        email: claims.email,
-        role: claims.role,
-        branchId: claims.branchId,
-      };
-    }
+    const claims = verifyAccessToken(header.slice("Bearer ".length), env.jwtSecret, env.jwt);
+    if (!claims) return;
+    const user = await repos.users.findById(claims.sub);
+    if (!user || !user.isActive || user.tokenVersion !== claims.tv) return;
+    request.user = {
+      id: user.id,
+      email: user.email ?? claims.email,
+      role: user.role,
+      branchId: user.branchId,
+    };
   });
 }
 
@@ -60,14 +63,36 @@ export function requireRoles(...roles: UserRole[]) {
 
 /**
  * Branch scoping: OWNER may act across branches; branch-bound roles may act
- * only within their own branch. Users without a branchId (other than OWNER)
- * are treated as unscoped only for reads handled by routes.
+ * only within their own branch. Non-owners without a branchId get no access.
  */
 export function canAccessBranch(user: AuthUser, branchId: string): boolean {
   if (user.role === "OWNER") return true;
-  return user.branchId === branchId;
+  return user.branchId !== null && user.branchId === branchId;
 }
 
 export async function forbidBranch(reply: FastifyReply): Promise<void> {
   await reply.code(403).send({ error: "FORBIDDEN", message: "Branch access denied" });
+}
+
+/**
+ * Resolves the branch filter for a list read: owners may filter freely,
+ * non-owners are forced to their token branch (403 on mismatch or when the
+ * token carries no branch). Returns undefined for an unfiltered owner read.
+ */
+export async function scopedBranchId(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  requested?: string,
+): Promise<string | undefined | null> {
+  const user = request.user!;
+  if (user.role === "OWNER") return requested;
+  if (!user.branchId) {
+    await forbidBranch(reply);
+    return null;
+  }
+  if (requested && requested !== user.branchId) {
+    await forbidBranch(reply);
+    return null;
+  }
+  return user.branchId;
 }

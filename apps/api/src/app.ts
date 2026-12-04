@@ -3,6 +3,7 @@ import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { ZodError } from "zod";
 import { loadEnv, type Env } from "./config/env";
 import { registerAuth } from "./plugins/auth";
+import { createRateLimiter } from "./plugins/rate-limit";
 import { createRepositories } from "./repositories";
 import type { Repositories } from "./repositories/types";
 import { registerAuthRoutes } from "./routes/auth";
@@ -37,6 +38,8 @@ export async function buildApp(env: Env = loadEnv(), repos?: Repositories): Prom
   // Browser CORS is allow-listed (CORS_ORIGINS). Requests without an Origin
   // header (native mobile app, curl, health checks) are not CORS-gated.
   await app.register(cors, {
+    credentials: true,
+    allowedHeaders: ["authorization", "content-type", "x-mds-client"],
     origin: (origin, callback) => {
       if (!origin || env.corsOrigins.includes(origin)) {
         callback(null, true);
@@ -46,13 +49,31 @@ export async function buildApp(env: Env = loadEnv(), repos?: Repositories): Prom
     },
   });
 
-  registerAuth(app, env);
+  registerAuth(app, env, repositories);
+
+  // Global per-IP limiter on API routes; stricter auth/GPS limits layer on top.
+  const globalRateLimit = createRateLimiter({
+    max: env.GLOBAL_RATE_LIMIT_PER_MINUTE,
+    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    key: (request) => `global:${request.ip}`,
+    message: "Too many requests; retry later",
+  });
+  app.addHook("onRequest", async (request, reply) => {
+    if (env.requireHttps && request.protocol !== "https") {
+      return reply.code(400).send({ error: "HTTPS_REQUIRED", message: "HTTPS is required", requestId: request.id });
+    }
+    if (request.url.startsWith("/api/")) {
+      await globalRateLimit(request, reply);
+    }
+  });
 
   app.addHook("onSend", async (_request, reply) => {
     reply.header("x-content-type-options", "nosniff");
     reply.header("x-frame-options", "DENY");
     reply.header("referrer-policy", "no-referrer");
     reply.header("cache-control", "no-store");
+    reply.header("strict-transport-security", "max-age=31536000; includeSubDomains");
+    reply.header("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
   });
 
   // One error shape everywhere: { error, message, requestId, issues? }.
@@ -61,7 +82,9 @@ export async function buildApp(env: Env = loadEnv(), repos?: Repositories): Prom
       return reply.code(400).send({
         error: "VALIDATION_ERROR",
         message: "Request validation failed",
-        issues: error.issues,
+        // Field-level detail helps local debugging; production responses stay
+        // generic so schema internals are not disclosed.
+        ...(env.NODE_ENV === "production" ? {} : { issues: error.issues }),
         requestId: request.id,
       });
     }
