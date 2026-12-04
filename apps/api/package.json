@@ -20,6 +20,7 @@
     "prisma:validate": "prisma validate",
     "start": "tsx src/main.ts",
     "start:dev": "tsx watch src/main.ts",
+    "test": "tsx --test test/auth.test.ts test/core.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "version": "0.1.0"

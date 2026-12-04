@@ -90,9 +90,23 @@ model User {
   instructor   Instructor?
   student      Student?
   auditLogs    AuditLog[]
+  refreshTokens RefreshToken[]
 
   @@index([branchId, role])
   @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
 }
 
 model Instructor {

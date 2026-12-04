@@ -1,10 +1,13 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { UserRole } from "@mds/shared";
+import { verifyAccessToken } from "../auth/tokens";
 import type { Env } from "../config/env";
 
 export interface AuthUser {
-  email?: string;
+  id: string;
+  email: string;
   role: UserRole;
+  branchId: string | null;
 }
 
 declare module "fastify" {
@@ -13,46 +16,58 @@ declare module "fastify" {
   }
 }
 
-const DEMO_ROLES: UserRole[] = [
-  "OWNER",
-  "BRANCH_MANAGER",
-  "FRONT_DESK",
-  "INSTRUCTOR",
-  "STUDENT",
-];
-
-function isUserRole(value: string): value is UserRole {
-  return (DEMO_ROLES as string[]).includes(value);
-}
-
 /**
- * Demo-mode auth structure.
- *
- * Production must replace this with verified credentials/OTP plus signed
- * JWTs. In demo mode (DEMO_AUTH=true) an `x-demo-role` header is parsed into
- * `request.user` so RBAC hooks can be exercised before real auth exists.
- * Demo endpoints stay open, matching the previous foundation behaviour.
+ * Verifies `Authorization: Bearer <JWT>` on every request when present and
+ * populates `request.user`. Route-level guards decide whether auth is
+ * required; public routes (health, login, refresh) stay reachable.
  */
 export function registerAuth(app: FastifyInstance, env: Env): void {
   app.decorateRequest("user", undefined);
 
   app.addHook("onRequest", async (request: FastifyRequest) => {
-    if (!env.DEMO_AUTH) return;
-    const roleHeader = request.headers["x-demo-role"];
-    if (typeof roleHeader === "string" && isUserRole(roleHeader)) {
-      request.user = { role: roleHeader };
+    const header = request.headers.authorization;
+    if (!header?.startsWith("Bearer ")) return;
+    const claims = verifyAccessToken(header.slice("Bearer ".length), env.jwtSecret);
+    if (claims) {
+      request.user = {
+        id: claims.sub,
+        email: claims.email,
+        role: claims.role,
+        branchId: claims.branchId,
+      };
     }
   });
 }
 
-/**
- * RBAC preHandler factory for protected routes. Not applied to the demo
- * vertical-slice endpoints yet; apply it per-route when real JWT auth lands.
- */
+export async function requireAuth(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  if (!request.user) {
+    await reply.code(401).send({ error: "UNAUTHORIZED", message: "Authentication required" });
+  }
+}
+
+/** RBAC guard: 401 when unauthenticated, 403 when the role is not allowed. */
 export function requireRoles(...roles: UserRole[]) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    if (!request.user || !roles.includes(request.user.role)) {
+    if (!request.user) {
+      await reply.code(401).send({ error: "UNAUTHORIZED", message: "Authentication required" });
+      return;
+    }
+    if (!roles.includes(request.user.role)) {
       await reply.code(403).send({ error: "FORBIDDEN", message: "Insufficient role" });
     }
   };
+}
+
+/**
+ * Branch scoping: OWNER may act across branches; branch-bound roles may act
+ * only within their own branch. Users without a branchId (other than OWNER)
+ * are treated as unscoped only for reads handled by routes.
+ */
+export function canAccessBranch(user: AuthUser, branchId: string): boolean {
+  if (user.role === "OWNER") return true;
+  return user.branchId === branchId;
+}
+
+export async function forbidBranch(reply: FastifyReply): Promise<void> {
+  await reply.code(403).send({ error: "FORBIDDEN", message: "Branch access denied" });
 }

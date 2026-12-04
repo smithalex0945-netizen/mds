@@ -8,6 +8,11 @@ export const UserRoleSchema = z.enum([
   "STUDENT",
 ]);
 
+export const PaginationQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
 export const GpsPointSchema = z.object({
   seq: z.number().int().nonnegative(),
   timestamp: z.string().datetime(),
@@ -38,11 +43,82 @@ export const EndLessonSessionSchema = z.object({
   odometerEndKm: z.number().nonnegative().optional(),
 });
 
-export const DemoLoginSchema = z.object({
+export const LoginSchema = z.object({
   email: z.string().email(),
-  role: UserRoleSchema.default("OWNER"),
+  password: z.string().min(1),
+});
+
+export const RefreshTokenSchema = z.object({
+  refreshToken: z.string().min(1),
+});
+
+export const BranchCreateSchema = z.object({
+  name: z.string().min(1).max(200),
+  city: z.string().min(1).max(100),
+  address: z.string().max(500).optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+});
+
+export const BranchUpdateSchema = BranchCreateSchema.partial();
+
+export const InstructorCreateSchema = z.object({
+  name: z.string().min(1).max(200),
+  email: z.string().email(),
+  password: z.string().min(8).max(200),
+  branchId: z.string().min(1),
+  licenceNumber: z.string().max(100).optional(),
+  licenceExpiry: z.string().datetime().optional(),
+});
+
+export const InstructorUpdateSchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  branchId: z.string().min(1).optional(),
+  licenceNumber: z.string().max(100).optional(),
+  licenceExpiry: z.string().datetime().optional(),
+});
+
+export const StudentCreateSchema = z.object({
+  name: z.string().min(1).max(200),
+  branchId: z.string().min(1),
+  phone: z.string().max(30).optional(),
+});
+
+export const StudentUpdateSchema = StudentCreateSchema.partial();
+
+export const VehicleCreateSchema = z.object({
+  branchId: z.string().min(1),
+  registrationNo: z.string().min(1).max(30),
+  label: z.string().min(1).max(200),
+  transmission: z.string().max(50).optional(),
+});
+
+export const VehicleUpdateSchema = VehicleCreateSchema.partial().extend({
+  isActive: z.boolean().optional(),
+});
+
+export const CourseCreateSchema = z.object({
+  name: z.string().min(1).max(200),
+  totalLessons: z.number().int().positive().max(500),
+  plannedKmPerLesson: z.number().nonnegative().optional(),
+  includesSimulator: z.boolean().default(false),
+  includesClassroom: z.boolean().default(false),
+});
+
+export const CourseUpdateSchema = CourseCreateSchema.partial();
+
+export const EnrolmentCreateSchema = z.object({
+  studentId: z.string().min(1),
+  courseId: z.string().min(1),
 });
 
 export type GpsBatchPayload = z.infer<typeof GpsBatchSchema>;
 export type StartLessonSessionPayload = z.infer<typeof StartLessonSessionSchema>;
 export type EndLessonSessionPayload = z.infer<typeof EndLessonSessionSchema>;
+export type LoginPayload = z.infer<typeof LoginSchema>;
+export type BranchCreatePayload = z.infer<typeof BranchCreateSchema>;
+export type InstructorCreatePayload = z.infer<typeof InstructorCreateSchema>;
+export type StudentCreatePayload = z.infer<typeof StudentCreateSchema>;
+export type VehicleCreatePayload = z.infer<typeof VehicleCreateSchema>;
+export type CourseCreatePayload = z.infer<typeof CourseCreateSchema>;
+export type EnrolmentCreatePayload = z.infer<typeof EnrolmentCreateSchema>;

@@ -9,8 +9,8 @@ This repository is an internal foundation. It contains demo data only and no rea
 - **Monorepo:** npm workspaces, TypeScript everywhere
 - **Instructor app:** React Native + Expo, dev-build ready, with isolated location and offline-queue services
 - **Owner dashboard:** Next.js App Router + Tailwind CSS
-- **API:** Fastify + TypeScript on Node.js — a separate service with route modules for health, demo auth/RBAC structure, catalog data, lesson sessions, and GPS ingestion
-- **Database:** Prisma schema for Postgres + PostGIS
+- **API:** Fastify + TypeScript on Node.js — a separate service with JWT auth/RBAC, core domain CRUD (branches, instructors, students, vehicles, courses, enrolments), lesson sessions, and GPS ingestion
+- **Database:** Prisma schema for Postgres + PostGIS, behind a repository layer (Prisma in production, in-memory for local dev/tests)
 - **Shared package:** Zod schemas, shared types, and pure GPS processing with unit tests
 - **Infra:** Docker Compose for PostGIS and Redis
 
@@ -112,22 +112,28 @@ Generate the Prisma client:
 npm run db:generate
 ```
 
-## API vertical slice
+## API
 
-The API is a separate Fastify service (the Next.js dashboard and Expo app are clients of it). It currently proves validation and GPS processing with demo/in-memory responses. Endpoint paths are unchanged from the first foundation:
+The API is a separate Fastify service (the Next.js dashboard and Expo app are clients of it).
+
+**Stage 1** switched the API to Fastify and proved GPS processing. **Stage 2** adds real auth and core domain APIs:
+
+- Auth: scrypt password hashing, HS256 JWT access tokens, rotating opaque refresh tokens (only SHA-256 hashes stored), RBAC roles `OWNER`, `BRANCH_MANAGER`, `FRONT_DESK`, `INSTRUCTOR`, `STUDENT`, with branch scoping for branch-bound roles. `JWT_SECRET` is required in production; demo seed users exist only when `SEED_DEMO_USERS=true` outside production.
+- Core CRUD with pagination/filtering for branches, instructors, students, vehicles, and courses, plus enrolments.
+- Repositories: Prisma/Postgres when `DATABASE_URL` is set (run `prisma generate` and migrations first), in-memory otherwise for local development and tests.
+
+Endpoints:
 
 - `GET /api/health`
-- `POST /api/auth/demo-login`
-- `GET /api/branches`
-- `GET /api/instructors`
-- `GET /api/students`
-- `GET /api/vehicles`
-- `GET /api/lessons`
-- `POST /api/lesson-sessions/start`
-- `POST /api/lesson-sessions/gps-points`
-- `POST /api/lesson-sessions/end`
-
-Demo auth is not production authentication. Replace it with verified credentials/OTP and signed JWTs before any real deployment.
+- `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/me`
+- `GET|POST /api/branches`, `GET|PATCH /api/branches/:id`
+- `GET|POST /api/instructors`, `GET|PATCH /api/instructors/:id`
+- `GET|POST /api/students`, `GET|PATCH /api/students/:id`
+- `GET|POST /api/vehicles`, `GET|PATCH /api/vehicles/:id`
+- `GET|POST /api/courses`, `GET|PATCH /api/courses/:id`
+- `GET|POST /api/enrolments`
+- `GET /api/lessons` (demo read until Stage 3)
+- `POST /api/lesson-sessions/start`, `POST /api/lesson-sessions/gps-points`, `POST /api/lesson-sessions/end` (instructor/owner only; persistence lands in Stage 3)
 
 ## Pilot gates
 
@@ -143,8 +149,8 @@ Before expanding beyond a one-branch pilot:
 
 ## Next engineering steps
 
-1. Wire Prisma repositories and migrations.
-2. Replace demo auth with production JWT/RBAC.
+1. Stage 3: persist lessons/sessions/GPS points, scheduling, and trust-score exceptions.
+2. Add Prisma migrations and run the API against a real Postgres/PostGIS database.
 3. Add SQLite-backed mobile offline storage.
 4. Add API upload sync from the mobile queue.
 5. Integrate MapLibre for live routes and replay.
