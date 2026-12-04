@@ -89,6 +89,8 @@ export interface Lesson {
   /** Staff-only; null for instructor-role reads. */
   checkInCode: string | null;
   checkInExpiresAt?: string;
+  checkInAttempts?: number;
+  checkInLockedUntil?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -316,6 +318,8 @@ export const api = {
   createLesson: (body: unknown) => apiFetch<{ data: Lesson }>("/lessons", { method: "POST", body: JSON.stringify(body) }),
   updateLesson: (id: string, body: unknown) =>
     apiFetch<{ data: Lesson }>(`/lessons/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  unlockCheckIn: (id: string) =>
+    apiFetch<{ data: Lesson }>(`/lessons/${id}/check-in/unlock`, { method: "POST", body: JSON.stringify({}) }),
   lessonSession: (lessonId: string) => apiFetch<{ data: LessonSession }>(`/lessons/${lessonId}/session`),
   liveSessions: () => apiFetch<{ data: LiveSession[] }>("/lesson-sessions/live"),
   confirmSession: (sessionId: string) =>

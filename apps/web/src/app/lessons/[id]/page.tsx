@@ -145,6 +145,23 @@ export default function LessonDetailPage() {
               ))}
             </div>
           ) : null}
+          {(user?.role === "OWNER" || user?.role === "BRANCH_MANAGER") &&
+          lesson.checkInLockedUntil &&
+          Date.parse(lesson.checkInLockedUntil) > Date.now() ? (
+            <div className="mt-5 rounded-2xl bg-amber-50 p-4">
+              <p className="text-sm font-medium text-amber-900">
+                Check-in is locked until {formatDateTime(lesson.checkInLockedUntil)} after repeated failed codes.
+              </p>
+              <button
+                type="button"
+                className={`${secondaryButtonClass} mt-3`}
+                disabled={acting}
+                onClick={() => void run(() => api.unlockCheckIn(lesson.id), "Check-in unlocked.")}
+              >
+                Unlock check-in
+              </button>
+            </div>
+          ) : null}
           <p className="mt-4 text-xs leading-5 text-slate-500">
             Lessons move to IN_PROGRESS and COMPLETED through the instructor session flow (start with the check-in code, then end the session).
           </p>

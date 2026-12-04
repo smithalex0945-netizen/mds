@@ -160,6 +160,24 @@ export function registerLessonRoutes(app: FastifyInstance, repos: Repositories):
     return { data: lessonView(lesson, request.user!.role) };
   });
 
+  // Staff recovery path for check-in lockouts (owner/branch manager only).
+  app.post(
+    "/lessons/:id/check-in/unlock",
+    { preHandler: requireRoles("OWNER", "BRANCH_MANAGER") },
+    async (request, reply) => {
+      const { id } = IdParamsSchema.parse(request.params);
+      const lesson = await repos.lessons.getById(id);
+      if (!lesson) return notFound(reply, "Lesson");
+      if (!canAccessBranch(request.user!, lesson.branchId)) return forbidBranch(reply);
+      const updated = await repos.lessons.resetCheckInAttempts(id);
+      await audit(repos, request, "LESSON_CHECKIN_UNLOCKED", "Lesson", id, {
+        previousAttempts: lesson.checkInAttempts,
+        previousLockedUntil: lesson.checkInLockedUntil,
+      });
+      return { data: updated ? lessonView(updated, request.user!.role) : updated };
+    },
+  );
+
   app.patch("/lessons/:id", { preHandler: requireRoles(...WRITE_ROLES) }, async (request, reply) => {
     const { id } = IdParamsSchema.parse(request.params);
     const payload = LessonUpdateSchema.parse(request.body);

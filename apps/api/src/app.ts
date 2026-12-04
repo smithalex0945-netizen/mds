@@ -11,6 +11,7 @@ import { registerCoreRoutes } from "./routes/core";
 import { registerHealthRoutes } from "./routes/health";
 import { registerLessonRoutes } from "./routes/lessons";
 import { registerLessonSessionRoutes } from "./routes/lesson-sessions";
+import { runGpsRetentionOnce } from "./services/retention";
 
 const ERROR_CODES: Record<number, string> = {
   400: "BAD_REQUEST",
@@ -49,9 +50,9 @@ export async function buildApp(env: Env = loadEnv(), repos?: Repositories): Prom
     },
   });
 
-  registerAuth(app, env, repositories);
-
-  // Global per-IP limiter on API routes; stricter auth/GPS limits layer on top.
+  // Global per-IP limiter runs before auth so throttled traffic never
+  // reaches the per-request user-record lookup. Stricter auth/GPS limits
+  // layer on top at route level.
   const globalRateLimit = createRateLimiter({
     max: env.GLOBAL_RATE_LIMIT_PER_MINUTE,
     windowMs: env.RATE_LIMIT_WINDOW_MS,
@@ -66,6 +67,20 @@ export async function buildApp(env: Env = loadEnv(), repos?: Repositories): Prom
       await globalRateLimit(request, reply);
     }
   });
+
+  registerAuth(app, env, repositories);
+
+  // GPS retention scheduler (single-instance; see runbook). The timer is
+  // unref'd and cleared on close so tests/shutdown are never blocked.
+  if (env.GPS_RETENTION_JOB_ENABLED) {
+    const timer = setInterval(() => {
+      void runGpsRetentionOnce(repositories, env, app.log).catch(() => undefined);
+    }, env.GPS_RETENTION_JOB_INTERVAL_MS);
+    timer.unref?.();
+    app.addHook("onClose", async () => {
+      clearInterval(timer);
+    });
+  }
 
   app.addHook("onSend", async (_request, reply) => {
     reply.header("x-content-type-options", "nosniff");

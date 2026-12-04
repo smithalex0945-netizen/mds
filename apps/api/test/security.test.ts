@@ -5,8 +5,8 @@ import { hashPassword } from "../src/auth/passwords";
 import { loadEnv } from "../src/config/env";
 import { createMemoryRepositories } from "../src/repositories/memory";
 
-async function setup() {
-  const env = loadEnv({ NODE_ENV: "test", JWT_SECRET: "test-secret-at-least-16-chars" });
+async function setup(envOverrides: Record<string, string> = {}) {
+  const env = loadEnv({ NODE_ENV: "test", JWT_SECRET: "test-secret-at-least-16-chars", ...envOverrides });
   const repos = await createMemoryRepositories({ seedDemo: true });
   const app = await buildApp(env, repos);
   const login = async (email: string, password: string) => {
@@ -18,16 +18,17 @@ async function setup() {
   const manager = await login("manager@demo.mds", "demo-manager-password");
   const instructor = await login("instructor@demo.mds", "demo-instructor-password");
   const headers = (t: { accessToken: string }) => ({ authorization: `Bearer ${t.accessToken}` });
-  return { app, repos, login, owner, manager, instructor, headers };
+  return { app, repos, env, login, owner, manager, instructor, headers };
 }
 
+const LESSON_START_MS = Date.now() - 2 * 60_000;
 const LESSON = {
   branchId: "branch-demo-1",
   instructorId: "instructor-demo-1",
   studentId: "student-demo-1",
   vehicleId: "vehicle-demo-1",
-  startsAt: "2026-12-10T04:30:00.000Z",
-  endsAt: "2026-12-10T05:30:00.000Z",
+  startsAt: new Date(LESSON_START_MS).toISOString(),
+  endsAt: new Date(LESSON_START_MS + 60 * 60_000).toISOString(),
   plannedKm: 8,
 };
 
@@ -199,7 +200,7 @@ test("M4/M5: session ownership and linked-student confirm rules", async () => {
     method: "POST",
     url: "/api/lesson-sessions/end",
     headers: headers(instructor),
-    payload: { sessionId, skills: [], endedAt: "2026-12-10T04:40:00.000Z" },
+    payload: { sessionId, skills: [], endedAt: new Date(LESSON_START_MS + 10 * 60_000).toISOString() },
   });
 
   const other = await app.inject({
@@ -261,7 +262,7 @@ test("M6: zero-elapsed GPS teleports do not accumulate distance", async () => {
       points: [
         { seq: 0, timestamp: lesson.startsAt, latitude: 15.85, longitude: 74.5, accuracyMeters: 5, speedMps: 0 },
         { seq: 1, timestamp: lesson.startsAt, latitude: 15.95, longitude: 74.5, accuracyMeters: 5, speedMps: 0 },
-        { seq: 2, timestamp: "2026-12-20T04:30:00.000Z", latitude: 15.86, longitude: 74.5, accuracyMeters: 5, speedMps: 2 },
+        { seq: 2, timestamp: new Date(LESSON_START_MS + 10 * 24 * 60 * 60_000).toISOString(), latitude: 15.86, longitude: 74.5, accuracyMeters: 5, speedMps: 2 },
       ],
     },
   });
@@ -284,5 +285,166 @@ test("M8: audit log records auth and write events", async () => {
   const actions = logs.map((l) => l.action);
   assert.ok(actions.includes("AUTH_LOGIN"));
   assert.ok(actions.includes("STUDENT_CREATED"));
+  await app.close();
+});
+
+test("N1/N2: server-time lock cannot be bypassed; staff unlock restores start", async () => {
+  const { app, owner, manager, instructor, headers } = await setup();
+  const created = await app.inject({ method: "POST", url: "/api/lessons", headers: headers(owner), payload: LESSON });
+  const lesson = created.json().data;
+  for (let i = 0; i < 5; i += 1) {
+    const wrong = await app.inject({
+      method: "POST",
+      url: "/api/lesson-sessions/start",
+      headers: headers(instructor),
+      payload: { lessonId: lesson.id, studentCheckInCode: "000000", startedAt: new Date().toISOString() },
+    });
+    assert.equal(wrong.statusCode, 400, wrong.body);
+  }
+  const bypass = await app.inject({
+    method: "POST",
+    url: "/api/lesson-sessions/start",
+    headers: headers(instructor),
+    payload: {
+      lessonId: lesson.id,
+      studentCheckInCode: lesson.checkInCode,
+      startedAt: new Date(Date.now() + 20 * 60_000).toISOString(),
+    },
+  });
+  assert.notEqual(bypass.statusCode, 201, bypass.body);
+
+  const lockedNow = await app.inject({
+    method: "POST",
+    url: "/api/lesson-sessions/start",
+    headers: headers(instructor),
+    payload: { lessonId: lesson.id, studentCheckInCode: lesson.checkInCode, startedAt: new Date().toISOString() },
+  });
+  assert.equal(lockedNow.statusCode, 429, lockedNow.body);
+
+  const instructorUnlock = await app.inject({
+    method: "POST",
+    url: `/api/lessons/${lesson.id}/check-in/unlock`,
+    headers: headers(instructor),
+    payload: {},
+  });
+  assert.equal(instructorUnlock.statusCode, 403);
+
+  const unlocked = await app.inject({
+    method: "POST",
+    url: `/api/lessons/${lesson.id}/check-in/unlock`,
+    headers: headers(manager),
+    payload: {},
+  });
+  assert.equal(unlocked.statusCode, 200, unlocked.body);
+  assert.equal(unlocked.json().data.checkInLockedUntil, null);
+
+  const started = await app.inject({
+    method: "POST",
+    url: "/api/lesson-sessions/start",
+    headers: headers(instructor),
+    payload: { lessonId: lesson.id, studentCheckInCode: lesson.checkInCode, startedAt: new Date().toISOString() },
+  });
+  assert.equal(started.statusCode, 201, started.body);
+  await app.close();
+});
+
+test("N3: cookie refresh requires an allow-listed Origin", async () => {
+  const { app } = await setup();
+  const login = await app.inject({
+    method: "POST",
+    url: "/api/auth/login",
+    headers: { "x-mds-client": "web", origin: "http://localhost:3000" },
+    payload: { email: "owner@demo.mds", password: "demo-owner-password" },
+  });
+  const cookie = String(login.headers["set-cookie"] ?? "");
+  const noOrigin = await app.inject({
+    method: "POST",
+    url: "/api/auth/refresh",
+    headers: { "x-mds-client": "web", cookie },
+    payload: {},
+  });
+  assert.equal(noOrigin.statusCode, 403);
+  const withOrigin = await app.inject({
+    method: "POST",
+    url: "/api/auth/refresh",
+    headers: { "x-mds-client": "web", origin: "http://localhost:3000", cookie },
+    payload: {},
+  });
+  assert.equal(withOrigin.statusCode, 200, withOrigin.body);
+  await app.close();
+});
+
+test("N4: global limiter runs before the auth user lookup", async () => {
+  const { app, repos, owner, headers } = await setup({ GLOBAL_RATE_LIMIT_PER_MINUTE: "4" });
+  let lookups = 0;
+  const original = repos.users.findById.bind(repos.users);
+  repos.users.findById = async (id: string) => {
+    lookups += 1;
+    return original(id);
+  };
+  const first = await app.inject({ method: "GET", url: "/api/auth/me", headers: headers(owner) });
+  assert.equal(first.statusCode, 200, first.body);
+  const afterFirst = lookups;
+  assert.ok(afterFirst > 0);
+  const limited = await app.inject({ method: "GET", url: "/api/auth/me", headers: headers(owner) });
+  assert.equal(limited.statusCode, 429, limited.body);
+  assert.equal(lookups, afterFirst);
+  await app.close();
+});
+
+test("L3: concurrent refresh rotates exactly once", async () => {
+  const { app, login } = await setup();
+  const first = await login("owner@demo.mds", "demo-owner-password");
+  const attempt = () =>
+    app.inject({ method: "POST", url: "/api/auth/refresh", payload: { refreshToken: first.refreshToken } });
+  const results = await Promise.all([attempt(), attempt()]);
+  assert.deepEqual(
+    results.map((r) => r.statusCode).sort(),
+    [200, 401],
+  );
+  // Exactly one rotation succeeds; the loser is rejected (and strict reuse
+  // handling may revoke the family, forcing a fresh login).
+  await app.close();
+});
+
+test("N6: retention deletes old GPS points and audits; audit failures escalate", async () => {
+  const { app, repos, env, owner, instructor, headers } = await setup();
+  const { runGpsRetentionOnce } = await import("../src/services/retention");
+  const { getAuditFailureCount } = await import("../src/services/audit");
+  const created = await app.inject({ method: "POST", url: "/api/lessons", headers: headers(owner), payload: LESSON });
+  const lesson = created.json().data;
+  const started = await app.inject({
+    method: "POST",
+    url: "/api/lesson-sessions/start",
+    headers: headers(instructor),
+    payload: { lessonId: lesson.id, studentCheckInCode: lesson.checkInCode, startedAt: new Date().toISOString() },
+  });
+  const sessionId = started.json().data.id as string;
+  await repos.lessonSessions.addGpsPoints(sessionId, [
+    {
+      seq: 0,
+      timestamp: new Date(Date.now() - 100 * 24 * 60 * 60_000).toISOString(),
+      latitude: 15.85,
+      longitude: 74.5,
+      accuracyMeters: 5,
+      speedMps: 0,
+    },
+  ]);
+  const deleted = await runGpsRetentionOnce(repos, env, app.log);
+  assert.ok(deleted >= 1);
+  const actions = (await repos.auditLogs.list(100)).map((l) => l.action);
+  assert.ok(actions.includes("GPS_RETENTION_DELETED"));
+
+  const before = getAuditFailureCount();
+  repos.auditLogs.create = async () => {
+    throw new Error("audit store down");
+  };
+  const loginRes = await app.inject({
+    method: "POST",
+    url: "/api/auth/login",
+    payload: { email: "owner@demo.mds", password: "demo-owner-password" },
+  });
+  assert.equal(loginRes.statusCode, 200, loginRes.body);
+  assert.ok(getAuditFailureCount() > before);
   await app.close();
 });

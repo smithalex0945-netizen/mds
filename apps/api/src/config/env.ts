@@ -55,10 +55,22 @@ const EnvSchema = z.object({
   GPS_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(120),
   GLOBAL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(600),
   SESSION_START_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
+  // Client-recorded lesson start times may differ from server time by at
+  // most this many seconds; window/lock/expiry checks always use server time.
+  CHECK_IN_CLOCK_SKEW_SECONDS: z.coerce.number().int().min(0).max(3600).default(300),
+  // GPS acceptance window tolerance for phone clock skew around a session.
+  GPS_CLOCK_SKEW_MINUTES: z.coerce.number().int().min(0).max(120).default(15),
   // Hard cap on stored GPS points per session; bounds summarisation cost.
   GPS_MAX_POINTS_PER_SESSION: z.coerce.number().int().positive().max(100_000).default(5000),
-  // Raw GPS retention window used by the documented deletion job.
+  // Raw GPS retention window used by the in-process deletion job.
   GPS_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
+  // In-process GPS retention scheduler. Single-instance only: run one API
+  // instance with this enabled, or move the job to a scheduler/queue.
+  GPS_RETENTION_JOB_ENABLED: z
+    .string()
+    .default("true")
+    .transform((value) => value === "true"),
+  GPS_RETENTION_JOB_INTERVAL_MS: z.coerce.number().int().min(1000).default(24 * 60 * 60 * 1000),
   // Seeds clearly-marked demo users/data into in-memory repositories.
   // Refused in production.
   SEED_DEMO_USERS: booleanFromString,
@@ -77,6 +89,23 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
+
+  // A non-production process must never point at a remote database: the dev
+  // JWT fallback and demo seeding are only safe against local data.
+  if (parsed.NODE_ENV !== "production" && parsed.DATABASE_URL) {
+    let hostname = "";
+    try {
+      hostname = new URL(parsed.DATABASE_URL).hostname.toLowerCase();
+    } catch {
+      throw new Error("DATABASE_URL is not a valid URL");
+    }
+    const localHosts = new Set(["localhost", "127.0.0.1", "::1", "host.docker.internal", "postgres", "db"]);
+    if (!localHosts.has(hostname)) {
+      throw new Error(
+        "DATABASE_URL points to a non-local host while NODE_ENV is not production; set NODE_ENV=production with production secrets, or use a local database for development",
+      );
+    }
+  }
 
   if (parsed.NODE_ENV === "production") {
     if (!parsed.JWT_SECRET || parsed.JWT_SECRET.length < 32) {

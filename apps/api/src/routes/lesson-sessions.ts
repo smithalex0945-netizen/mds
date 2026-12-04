@@ -89,23 +89,31 @@ export function registerLessonSessionRoutes(app: FastifyInstance, repos: Reposit
     if (lesson.status !== "SCHEDULED") {
       return conflict(reply, `Lesson is ${lesson.status}; only SCHEDULED lessons can start`);
     }
-    const startedAt = payload.startedAt ?? new Date().toISOString();
-    const startedMs = Date.parse(startedAt);
+    // Window, expiry, and lockout are evaluated against server time only.
+    // A client-supplied startedAt is recorded solely when it is within the
+    // small clock-skew tolerance of server time.
+    const serverNowMs = Date.now();
+    const requestedMs = payload.startedAt ? Date.parse(payload.startedAt) : serverNowMs;
+    if (!Number.isFinite(requestedMs) || Math.abs(requestedMs - serverNowMs) > env.CHECK_IN_CLOCK_SKEW_SECONDS * 1000) {
+      return badRequest(reply, "startedAt is outside the allowed clock-skew tolerance");
+    }
+    const startedAt = new Date(requestedMs).toISOString();
     const windowStartMs = Date.parse(lesson.startsAt) - CHECK_IN_EARLY_MS;
     const windowEndMs = Date.parse(lesson.checkInExpiresAt);
-    if (startedMs < windowStartMs || startedMs > windowEndMs) {
+    if (serverNowMs < windowStartMs || serverNowMs > windowEndMs) {
       return badRequest(reply, "Student check-in code has expired for this lesson window");
     }
-    if (lesson.checkInLockedUntil && Date.parse(lesson.checkInLockedUntil) > startedMs) {
+    if (lesson.checkInLockedUntil && Date.parse(lesson.checkInLockedUntil) > serverNowMs) {
       return reply.code(429).send({ error: "RATE_LIMITED", message: "Check-in is temporarily locked after repeated failures" });
     }
     if (!codesMatch(payload.studentCheckInCode, lesson.checkInCode)) {
-      const attempts = lesson.checkInAttempts + 1;
-      await repos.lessons.update(lesson.id, {
-        checkInAttempts: attempts,
-        checkInLockedUntil: attempts >= CHECK_IN_MAX_ATTEMPTS ? new Date(startedMs + CHECK_IN_LOCK_MS).toISOString() : lesson.checkInLockedUntil,
+      const updated = await repos.lessons.recordCheckInFailure(lesson.id, {
+        maxAttempts: CHECK_IN_MAX_ATTEMPTS,
+        lockUntilIso: new Date(serverNowMs + CHECK_IN_LOCK_MS).toISOString(),
       });
-      await audit(repos, request, "LESSON_CHECKIN_FAILED", "Lesson", lesson.id, { attempts });
+      await audit(repos, request, "LESSON_CHECKIN_FAILED", "Lesson", lesson.id, {
+        attempts: updated?.checkInAttempts ?? lesson.checkInAttempts + 1,
+      });
       return badRequest(reply, "Student check-in code does not match this lesson");
     }
     try {
@@ -119,7 +127,8 @@ export function registerLessonSessionRoutes(app: FastifyInstance, repos: Reposit
         studentCheckedIn: true,
         odometerStartKm: payload.odometerStartKm ?? null,
       });
-      await repos.lessons.update(lesson.id, { status: "IN_PROGRESS", checkInAttempts: 0, checkInLockedUntil: null });
+      await repos.lessons.resetCheckInAttempts(lesson.id);
+      await repos.lessons.update(lesson.id, { status: "IN_PROGRESS" });
       await audit(repos, request, "LESSON_SESSION_STARTED", "LessonSession", session.id);
       return reply.code(201).send({ data: sessionView(session) });
     } catch (error) {
@@ -146,7 +155,7 @@ export function registerLessonSessionRoutes(app: FastifyInstance, repos: Reposit
       });
     }
     const { inserted, duplicates } = await repos.lessonSessions.addGpsPoints(ctx.session.id, payload.points);
-    const summary = await summarizeSession(repos, ctx.session, ctx.lesson);
+    const summary = await summarizeSession(repos, ctx.session, ctx.lesson, env.GPS_CLOCK_SKEW_MINUTES);
     if (summary.exceptions.length > 0) {
       await audit(repos, request, "GPS_EXCEPTIONS", "LessonSession", ctx.session.id, { exceptions: summary.exceptions });
     }
@@ -198,7 +207,7 @@ export function registerLessonSessionRoutes(app: FastifyInstance, repos: Reposit
     });
     await repos.lessons.update(ctx.lesson.id, { status: "COMPLETED" });
     await audit(repos, request, "LESSON_SESSION_ENDED", "LessonSession", ctx.session.id);
-    const summary = await summarizeSession(repos, updated!, ctx.lesson);
+    const summary = await summarizeSession(repos, updated!, ctx.lesson, env.GPS_CLOCK_SKEW_MINUTES);
     const fresh = await repos.lessonSessions.getById(ctx.session.id);
     return { data: sessionView(fresh!, summary) };
   });
@@ -220,7 +229,7 @@ export function registerLessonSessionRoutes(app: FastifyInstance, repos: Reposit
       studentConfirmedAt: new Date().toISOString(),
     });
     await audit(repos, request, "LESSON_SESSION_CONFIRMED", "LessonSession", ctx.session.id);
-    const summary = await summarizeSession(repos, updated!, ctx.lesson);
+    const summary = await summarizeSession(repos, updated!, ctx.lesson, env.GPS_CLOCK_SKEW_MINUTES);
     const fresh = await repos.lessonSessions.getById(ctx.session.id);
     return { data: sessionView(fresh!, summary) };
   });
@@ -244,7 +253,7 @@ export function registerLessonSessionRoutes(app: FastifyInstance, repos: Reposit
       disputeReason: payload.reason,
     });
     await audit(repos, request, "LESSON_SESSION_DISPUTED", "LessonSession", ctx.session.id);
-    const summary = await summarizeSession(repos, updated!, ctx.lesson);
+    const summary = await summarizeSession(repos, updated!, ctx.lesson, env.GPS_CLOCK_SKEW_MINUTES);
     const fresh = await repos.lessonSessions.getById(ctx.session.id);
     return { data: sessionView(fresh!, summary) };
   });
@@ -267,8 +276,12 @@ export function registerLessonSessionRoutes(app: FastifyInstance, repos: Reposit
     const nowMs = Date.now();
     const data = [];
     for (const session of sessions) {
-      const last = await repos.lessonSessions.getLastGpsPoint(session.id);
-      const lastPointAt = last?.timestamp ?? session.lastPointAt;
+      // Freshness counts accepted points only: session.lastPointAt is the
+      // last accepted point, so rejected/future points cannot look fresh.
+      const last = session.lastPointAt
+        ? await repos.lessonSessions.getLastGpsPoint(session.id, session.lastPointAt)
+        : null;
+      const lastPointAt = session.lastPointAt;
       const ageSeconds = lastPointAt ? Math.max(0, Math.round((nowMs - Date.parse(lastPointAt)) / 1000)) : null;
       const stale = ageSeconds === null || ageSeconds > SIGNAL_LOST_AFTER_SECONDS;
       data.push({
