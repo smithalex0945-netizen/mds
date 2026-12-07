@@ -41,6 +41,17 @@ export const STUDENT_RTO_FIELDS = [
 /** Course fields needed for Form 5 syllabus gating (Stage 9). */
 export const COURSE_RTO_FIELDS = ["theoryHours", "practicalHours"] as const;
 
+/**
+ * Stage 9 — Form 5 gating thresholds. Attendance uses the 85% benchmark
+ * from CMVR Rule 31J (ADTC syllabus); it is the readiness bar for Form 5
+ * even for ordinary schools, so a Form 5 is never issued on thin attendance.
+ * Average trust below 70 is a warning, not a hard block — a low-trust
+ * lesson is still evidenced training, but it must be reviewed.
+ */
+export const FORM5_ATTENDANCE_THRESHOLD_PCT = 85;
+export const FORM5_MIN_AVG_TRUST_WARNING = 70;
+export const FORM5_MIN_DISTINCT_SKILLS = 5;
+
 /** A value counts as recorded only when it is not null/undefined/empty. */
 export function isRecorded(value: unknown): boolean {
   if (value === null || value === undefined) return false;

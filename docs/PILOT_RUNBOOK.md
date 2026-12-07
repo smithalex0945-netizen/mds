@@ -151,6 +151,7 @@ Base path: `/api`.
 - Auth: `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`
 - Core records: `GET|POST /branches`, `GET|PATCH /branches/:id`; same pattern for `/instructors`, `/students`, `/vehicles`, and `/courses`
 - RTO data (Stage 7): `GET /branches/:id/rto-profile` (Form 11 licence/premises completeness), `GET|POST /students/:id/licence-stages` (licence-stage history); lessons carry `lessonKind` and server-stamped `attendanceStatus`
+- RTO forms (Stages 8–9): `GET /branches/:id/form-14`, `GET /branches/:id/form-15` (JSON/HTML/CSV); `GET /students/:id/readiness` and `GET /branches/:id/readiness` (Form 5 test-readiness score + blockers); `POST /students/:id/form-5/sign-off` (instructor who taught the student), `POST /students/:id/form-5/issue` and `POST /students/:id/form-5/revoke` (OWNER/BRANCH_MANAGER only); `GET /students/:id/form-5` (certificate + readiness, HTML when signed off/issued). Form 5 issues only after syllabus hours and ≥85% attendance, with no disputed sessions. A Form 5 does not exempt the holder from the RTO driving test.
 - Enrolments: `GET|POST /enrolments`
 - Lessons: `GET|POST /lessons`, `GET|PATCH /lessons/:id`
 - Lesson sessions: `POST /lesson-sessions/start`, `POST /lesson-sessions/gps-points`, `POST /lesson-sessions/end`, `POST /lesson-sessions/confirm`, `POST /lesson-sessions/dispute`

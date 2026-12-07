@@ -49,6 +49,56 @@ export interface RefreshTokenRecord {
   createdAt: string;
 }
 
+/** Stage 9 — frozen readiness evidence stored on a Form 5 certificate. */
+export interface Form5EvidenceSnapshot {
+  enrolmentId: string | null;
+  courseId: string | null;
+  courseName: string | null;
+  prescribedTheoryHours: number | null;
+  prescribedPracticalHours: number | null;
+  completedTheoryHours: number;
+  completedPracticalHours: number;
+  completedSimulatorHours: number;
+  completedLessons: number;
+  presentCount: number;
+  absentCount: number;
+  attendancePct: number | null;
+  totalGpsKm: number;
+  avgTrustScore: number | null;
+  minTrustScore: number | null;
+  confirmedSessions: number;
+  disputedSessions: number;
+  unconfirmedSessions: number;
+  totalSessions: number;
+  distinctSkills: string[];
+  missingFields: string[];
+  readinessScore: number;
+  capturedAt: string;
+}
+
+export type Form5Status = "SIGNED_OFF" | "ISSUED" | "REVOKED";
+
+export interface Form5CertificateRecord {
+  id: string;
+  studentId: string;
+  enrolmentId: string;
+  courseId: string;
+  branchId: string;
+  status: Form5Status;
+  certificateNo: string | null;
+  signedOffByInstructorId: string;
+  signedOffAt: string;
+  signOffNotes: string | null;
+  evidence: Form5EvidenceSnapshot;
+  issuedAt: string | null;
+  issuedByUserId: string | null;
+  revokedAt: string | null;
+  revokedByUserId: string | null;
+  revokeReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AuditLogRecord {
   id: string;
   userId: string | null;
@@ -247,6 +297,26 @@ export interface RefreshTokenRepository {
     expiresAt: Date;
     familyId: string;
   }): Promise<RefreshTokenRecord | null>;
+}
+
+/** Stage 9 — Form 5 certificates (sign-off → issue → optional revoke). */
+export interface Form5Repository {
+  listByStudent(studentId: string): Promise<Form5CertificateRecord[]>;
+  listByBranch(branchId: string, status?: Form5Status): Promise<Form5CertificateRecord[]>;
+  getById(id: string): Promise<Form5CertificateRecord | null>;
+  /** Latest certificate for an enrolment in the given status, if any. */
+  getLatestByEnrolment(enrolmentId: string, status: Form5Status): Promise<Form5CertificateRecord | null>;
+  createSignOff(input: {
+    studentId: string;
+    enrolmentId: string;
+    courseId: string;
+    branchId: string;
+    signedOffByInstructorId: string;
+    signOffNotes?: string | null;
+    evidence: Form5EvidenceSnapshot;
+  }): Promise<Form5CertificateRecord>;
+  issue(id: string, input: { certificateNo: string; issuedByUserId: string; evidence: Form5EvidenceSnapshot }): Promise<Form5CertificateRecord | null>;
+  revoke(id: string, input: { revokedByUserId: string; reason: string }): Promise<Form5CertificateRecord | null>;
 }
 
 export interface AuditLogRepository {
@@ -473,6 +543,7 @@ export interface Repositories {
   lessons: LessonRepository;
   lessonSessions: LessonSessionRepository;
   licenceStages: LicenceStageRepository;
+  form5Certificates: Form5Repository;
   auditLogs: AuditLogRepository;
   /** "prisma" in production wiring, "memory" for local dev/tests. */
   kind: "prisma" | "memory";
