@@ -125,30 +125,30 @@ export default function LessonDetailPage() {
         <Card title="Lesson" subtitle="Schedule, people and check-in">
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             <div>
-              <dt className="text-slate-500">Status</dt>
+              <dt className="text-muted">Status</dt>
               <dd className="mt-1">
                 <Badge tone={statusTone(lesson.status)}>{lesson.status.replaceAll("_", " ")}</Badge>
               </dd>
             </div>
             <div>
-              <dt className="text-slate-500">Student check-in code</dt>
-              <dd className="mt-1 font-mono text-base font-semibold text-slate-950">{lesson.checkInCode ?? "Hidden"}</dd>
+              <dt className="text-muted">Student check-in code</dt>
+              <dd className="mt-1 font-mono text-base font-semibold text-ink">{lesson.checkInCode ?? "Hidden"}</dd>
             </div>
             <div>
-              <dt className="text-slate-500">Student</dt>
-              <dd className="mt-1 font-medium text-slate-950">{names.student}</dd>
+              <dt className="text-muted">Student</dt>
+              <dd className="mt-1 font-medium text-ink">{names.student}</dd>
             </div>
             <div>
-              <dt className="text-slate-500">Instructor</dt>
-              <dd className="mt-1 font-medium text-slate-950">{names.instructor}</dd>
+              <dt className="text-muted">Instructor</dt>
+              <dd className="mt-1 font-medium text-ink">{names.instructor}</dd>
             </div>
             <div>
-              <dt className="text-slate-500">Lesson kind</dt>
-              <dd className="mt-1 font-medium text-slate-950">{lesson.lessonKind ?? "Not recorded"}</dd>
+              <dt className="text-muted">Lesson kind</dt>
+              <dd className="mt-1 font-medium text-ink">{lesson.lessonKind ?? "Not recorded"}</dd>
             </div>
             <div>
-              <dt className="text-slate-500">Attendance</dt>
-              <dd className="mt-1 font-medium text-slate-950">
+              <dt className="text-muted">Attendance</dt>
+              <dd className="mt-1 font-medium text-ink">
                 {lesson.attendanceStatus ?? "Not recorded"}
                 {lesson.attendanceMarkedAt ? ` · ${formatDateTime(lesson.attendanceMarkedAt)}` : ""}
               </dd>
@@ -192,8 +192,8 @@ export default function LessonDetailPage() {
           {(user?.role === "OWNER" || user?.role === "BRANCH_MANAGER") &&
           lesson.checkInLockedUntil &&
           Date.parse(lesson.checkInLockedUntil) > Date.now() ? (
-            <div className="mt-5 rounded-2xl bg-amber-50 p-4">
-              <p className="text-sm font-medium text-amber-900">
+            <div className="mt-5 rounded-lg bg-warningSoft p-4">
+              <p className="text-sm font-medium text-warning">
                 Check-in is locked until {formatDateTime(lesson.checkInLockedUntil)} after repeated failed codes.
               </p>
               <button
@@ -206,7 +206,7 @@ export default function LessonDetailPage() {
               </button>
             </div>
           ) : null}
-          <p className="mt-4 text-xs leading-5 text-slate-500">
+          <p className="mt-4 text-xs leading-5 text-muted">
             Lessons move to IN_PROGRESS and COMPLETED through the instructor session flow (start with the check-in code, then end the session).
           </p>
         </Card>
@@ -226,46 +226,46 @@ export default function LessonDetailPage() {
               </div>
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
                 <div>
-                  <dt className="text-slate-500">Distance</dt>
-                  <dd className="mt-1 font-medium text-slate-950">{formatKm(session.distanceKm)}</dd>
+                  <dt className="text-muted">Distance</dt>
+                  <dd className="mt-1 font-medium text-ink">{formatKm(session.distanceKm)}</dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Duration</dt>
-                  <dd className="mt-1 font-medium text-slate-950">{formatDuration(session.durationSeconds)}</dd>
+                  <dt className="text-muted">Duration</dt>
+                  <dd className="mt-1 font-medium text-ink">{formatDuration(session.durationSeconds)}</dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Started</dt>
-                  <dd className="mt-1 font-medium text-slate-950">{formatDateTime(session.startedAt)}</dd>
+                  <dt className="text-muted">Started</dt>
+                  <dd className="mt-1 font-medium text-ink">{formatDateTime(session.startedAt)}</dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Ended</dt>
-                  <dd className="mt-1 font-medium text-slate-950">{session.endedAt ? formatDateTime(session.endedAt) : "In progress"}</dd>
+                  <dt className="text-muted">Ended</dt>
+                  <dd className="mt-1 font-medium text-ink">{session.endedAt ? formatDateTime(session.endedAt) : "In progress"}</dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Odometer</dt>
-                  <dd className="mt-1 font-medium text-slate-950">
+                  <dt className="text-muted">Odometer</dt>
+                  <dd className="mt-1 font-medium text-ink">
                     {session.odometerStartKm !== null && session.odometerEndKm !== null
                       ? `${session.odometerStartKm} → ${session.odometerEndKm} km`
                       : "Not recorded"}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Skills covered</dt>
-                  <dd className="mt-1 font-medium text-slate-950">{session.skills.length > 0 ? session.skills.join(", ") : "—"}</dd>
+                  <dt className="text-muted">Skills covered</dt>
+                  <dd className="mt-1 font-medium text-ink">{session.skills.length > 0 ? session.skills.join(", ") : "—"}</dd>
                 </div>
               </dl>
-              {session.instructorNotes ? <p className="text-sm text-slate-600">Notes: {session.instructorNotes}</p> : null}
+              {session.instructorNotes ? <p className="text-sm text-muted">Notes: {session.instructorNotes}</p> : null}
               {session.exceptions.length > 0 ? (
-                <div className="rounded-2xl bg-amber-50 p-4">
-                  <p className="text-sm font-semibold text-amber-950">Exceptions</p>
-                  <p className="mt-1 text-sm text-amber-900">{session.exceptions.join(", ").replaceAll("_", " ")}</p>
+                <div className="rounded-lg bg-warningSoft p-4">
+                  <p className="text-sm font-semibold text-warning">Exceptions</p>
+                  <p className="mt-1 text-sm text-warning">{session.exceptions.join(", ").replaceAll("_", " ")}</p>
                 </div>
               ) : null}
               {session.status === "DISPUTED" ? (
-                <p className="rounded-2xl bg-red-50 p-4 text-sm text-red-900">Disputed: {session.disputeReason ?? "no reason recorded"}</p>
+                <p className="rounded-lg bg-dangerSoft p-4 text-sm text-danger">Disputed: {session.disputeReason ?? "no reason recorded"}</p>
               ) : null}
               {canConfirm ? (
-                <div className="space-y-3 border-t border-slate-100 pt-4">
+                <div className="space-y-3 border-t border-line pt-4">
                   <button
                     type="button"
                     className={primaryButtonClass}

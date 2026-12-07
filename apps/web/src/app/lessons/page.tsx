@@ -154,7 +154,7 @@ export default function LessonsPage() {
                   key={status || "ALL"}
                   type="button"
                   onClick={() => setStatusFilter(status)}
-                  className={`min-h-9 rounded-full px-3 py-1.5 text-xs font-bold ring-1 transition ${statusFilter === status ? "bg-ink text-white ring-ink" : "bg-white text-slate-600 ring-line hover:bg-canvas"}`}
+                  className={`min-h-9 rounded-full px-3 py-1.5 text-xs font-bold transition ${statusFilter === status ? "bg-accent text-white" : "bg-surface text-muted ring-1 ring-line hover:bg-canvas"}`}
                 >
                   {status ? status.replaceAll("_", " ") : "All"}
                 </button>
@@ -173,7 +173,7 @@ export default function LessonsPage() {
                   <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">{day}</h3>
                   <div className="mt-2 space-y-2">
                     {dayLessons.map((lesson) => (
-                      <div key={lesson.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-canvas px-3 py-3">
+                      <div key={lesson.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-canvas px-3 py-3">
                         <div className="w-20 shrink-0 text-center">
                           <p className="text-sm font-extrabold text-ink">{formatTime(lesson.startsAt)}</p>
                           <p className="text-[11px] font-semibold text-muted">{formatTime(lesson.endsAt)}</p>

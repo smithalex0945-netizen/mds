@@ -192,11 +192,11 @@ export function ResourcePage<T extends { id: string }>(props: ResourcePageProps<
                       <span className="flex min-h-11 items-center gap-3 rounded-lg border border-line bg-canvas px-3">
                         <input
                           type="checkbox"
-                          className="h-5 w-5 accent-teal-700"
+                          className="h-5 w-5 accent-accent"
                           checked={values[field.key] === "true"}
                           onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.checked ? "true" : "false" }))}
                         />
-                        <span className="text-sm font-medium text-slate-700">{values[field.key] === "true" ? "Enabled" : "Disabled"}</span>
+                        <span className="text-sm font-medium text-muted">{values[field.key] === "true" ? "Enabled" : "Disabled"}</span>
                       </span>
                     ) : (
                       <input

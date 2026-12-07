@@ -149,7 +149,7 @@ export default function OverviewPage() {
               ) : (
                 <div className="grid gap-3">
                   {live.map((session) => (
-                    <article key={session.id} className="rounded-xl border border-line bg-canvas p-4">
+                    <article key={session.id} className="rounded-lg bg-canvas p-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="flex items-center gap-3">
                           <Avatar name={studentName(session.studentId)} />
@@ -163,16 +163,23 @@ export default function OverviewPage() {
                           <TrustMeter score={session.trustScore} />
                         </div>
                       </div>
-                      <p className="mt-3 text-sm font-medium text-slate-700">
+                      <p className="mt-3 text-sm font-medium text-muted">
                         {vehicleLabel(session.vehicleId)} · {formatDuration(session.elapsedSeconds)} elapsed · {formatKm(session.distanceKm)}
                       </p>
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mt-1 text-xs text-muted">
                         {session.stale
                           ? `Signal stale${session.dataAgeSeconds !== null ? ` (${session.dataAgeSeconds}s old)` : ""}`
                           : `Updated ${session.dataAgeSeconds ?? 0}s ago`}
-                        {session.lastLocation
-                          ? ` · ${session.lastLocation.latitude.toFixed(5)}, ${session.lastLocation.longitude.toFixed(5)}`
-                          : " · No GPS point yet"}
+                        {session.lastLocation ? (
+                          <>
+                            {" · "}
+                            <span className="font-mono">
+                              {session.lastLocation.latitude.toFixed(5)}, {session.lastLocation.longitude.toFixed(5)}
+                            </span>
+                          </>
+                        ) : (
+                          " · No GPS point yet"
+                        )}
                       </p>
                       <Link href={`/lessons/${session.lessonId}`} className={`${linkClass} mt-3 inline-block`}>
                         Open lesson →
@@ -189,12 +196,12 @@ export default function OverviewPage() {
               ) : (
                 <div className="space-y-3">
                   {review.map(({ lesson, session }) => (
-                    <article key={session.id} className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                    <article key={session.id} className="rounded-lg bg-warningSoft p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-semibold text-amber-950">{studentName(lesson.studentId)}</h3>
+                        <h3 className="text-sm font-semibold text-warning">{studentName(lesson.studentId)}</h3>
                         <Badge tone={trustTone(session.trustScore)}>Trust {session.trustScore ?? "—"}</Badge>
                       </div>
-                      <p className="mt-1 text-sm text-amber-900">
+                      <p className="mt-1 text-sm text-warning">
                         {session.status === "DISPUTED"
                           ? `Disputed: ${session.disputeReason ?? "no reason recorded"}`
                           : session.exceptions.length > 0

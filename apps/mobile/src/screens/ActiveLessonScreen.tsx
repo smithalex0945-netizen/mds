@@ -70,6 +70,6 @@ const styles = StyleSheet.create({
   statusRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 16 },
   heroWrap: { marginTop: 14 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 12, marginBottom: 14 },
-  pending: { color: "#0b1f3a", fontWeight: "800", fontSize: 16 },
-  sessionMeta: { marginTop: 6, color: "#5b6b7f" },
+  pending: { color: "#141416", fontWeight: "800", fontSize: 16 },
+  sessionMeta: { marginTop: 6, color: "#66666b" },
 });

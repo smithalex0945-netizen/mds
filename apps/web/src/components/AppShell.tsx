@@ -4,6 +4,12 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { useAuth, useBranch } from "@/lib/auth";
 
+/**
+ * Stage 12 — DriveOps Stitch app shell.
+ * Tonal sidebar (white on alabaster) with a solid cypress active pill,
+ * hairline separators, no boxed top bar.
+ */
+
 const NAV_GROUPS = [
   {
     label: "Operations",
@@ -47,7 +53,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-canvas px-4" role="status">
         <div className="text-center">
-          <div className="mx-auto h-10 w-10 animate-pulse rounded-xl bg-accent" />
+          <div className="mx-auto h-10 w-10 animate-pulse rounded-lg bg-accent" />
           <p className="mt-3 text-sm font-medium text-muted">Loading dashboard…</p>
         </div>
       </main>
@@ -63,27 +69,27 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-canvas lg:grid lg:grid-cols-[272px_1fr]">
-      <aside className="bg-ink text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+      <aside className="border-b border-line bg-surface lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between gap-3 px-5 py-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent text-lg font-extrabold shadow-lift">M</div>
+            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-accent text-lg font-extrabold text-white">M</div>
             <div>
-              <p className="text-[15px] font-extrabold leading-5 tracking-tight">MDS</p>
-              <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-slate-300">Driving school ops</p>
+              <p className="text-[15px] font-extrabold leading-5 tracking-tight text-ink">MDS</p>
+              <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Driving school ops</p>
             </div>
           </div>
-          <span className="rounded-full bg-emerald-400/15 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-200 ring-1 ring-emerald-300/30">
+          <span className="rounded-full bg-successSoft px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-success">
             Pilot
           </span>
         </div>
 
         <div className="px-5 pb-4">
-          <label className="block text-[11px] font-bold uppercase tracking-[0.12em] text-slate-300" htmlFor="branch-select">
+          <label className="block text-[11px] font-bold uppercase tracking-[0.12em] text-muted" htmlFor="branch-select">
             Active branch
           </label>
           <select
             id="branch-select"
-            className="mt-2 min-h-11 w-full rounded-lg border border-white/20 bg-ink2 px-3 py-2.5 text-sm font-semibold text-white outline-none focus:border-accent focus:ring-4 focus:ring-accent/30 [&>option]:text-slate-900"
+            className="mt-2 min-h-11 w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-sm font-semibold text-ink outline-none focus:border-accent focus:ring-4 focus:ring-accent/15"
             value={selectedBranchId}
             onChange={(event) => setSelectedBranchId(event.target.value)}
             disabled={branches.length === 0}
@@ -95,13 +101,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               </option>
             ))}
           </select>
-          {selectedBranch ? <p className="mt-2 truncate text-xs text-slate-300">{selectedBranch.city ?? "Branch workspace"}</p> : null}
+          {selectedBranch ? <p className="mt-2 truncate text-xs text-muted">{selectedBranch.city ?? "Branch workspace"}</p> : null}
         </div>
 
         <nav className="px-3 pb-4" aria-label="Dashboard">
           {NAV_GROUPS.map((group) => (
             <div key={group.label} className="mb-4">
-              <p className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">{group.label}</p>
+              <p className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-muted">{group.label}</p>
               <div className="grid grid-cols-2 gap-1.5 lg:grid-cols-1">
                 {group.items.map((item) => {
                   const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -112,10 +118,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                       onClick={() => setPathname(item.href)}
                       aria-current={active ? "page" : undefined}
                       className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition ${
-                        active ? "bg-white font-bold text-ink shadow-sm" : "font-medium text-slate-200 hover:bg-white/10 hover:text-white"
+                        active ? "bg-accent font-bold text-white" : "font-medium text-ink hover:bg-canvas"
                       }`}
                     >
-                      <span className={`flex h-6 w-6 items-center justify-center rounded-md text-[9px] font-extrabold ${active ? "bg-accentSoft text-accentDark" : "bg-white/10 text-slate-200"}`}>
+                      <span className={`flex h-6 w-6 items-center justify-center rounded-md text-[9px] font-extrabold ${active ? "bg-white/20 text-white" : "bg-accentSoft text-accentDark"}`}>
                         {item.mark}
                       </span>
                       {item.label}
@@ -127,20 +133,20 @@ export function AppShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
 
-        <div className="mt-auto border-t border-white/10 px-5 py-4">
+        <div className="mt-auto border-t border-line px-5 py-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xs font-extrabold text-white ring-1 ring-white/20">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accentSoft text-xs font-extrabold text-accentDark">
               {(user.name ?? user.email).slice(0, 1).toUpperCase()}
             </span>
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-white">{user.name ?? user.email}</p>
-              <p className="truncate text-xs text-slate-300">{roleLabel(user.role)}</p>
+              <p className="truncate text-sm font-bold text-ink">{user.name ?? user.email}</p>
+              <p className="truncate text-xs text-muted">{roleLabel(user.role)}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => void logout()}
-            className="mt-3 min-h-10 w-full rounded-lg border border-white/20 bg-white/5 px-3 py-2 text-sm font-bold text-white transition hover:bg-white/10"
+            className="mt-3 min-h-10 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-bold text-ink transition hover:bg-canvas"
           >
             Log out
           </button>
@@ -148,7 +154,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="min-w-0">
-        <div className="sticky top-0 z-10 border-b border-line bg-white/90 px-4 py-3 backdrop-blur sm:px-6 lg:px-8">
+        <div className="border-b border-line px-4 py-3 sm:px-6 lg:px-8">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
             <p className="truncate text-sm font-semibold text-ink">{selectedBranch ? selectedBranch.name : "MDS workspace"}</p>
             <p className="hidden text-xs font-medium text-muted sm:block">Lesson proof · GPS trust · Branch operations</p>

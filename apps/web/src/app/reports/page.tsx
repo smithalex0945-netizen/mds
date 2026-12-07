@@ -112,7 +112,7 @@ export default function ReportsPage() {
             {instructorRows.length === 0 ? (
               <Empty label="No instructors at this branch." />
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-line">
                 {instructorRows.map((row) => (
                   <div key={row.instructor.id} className="flex flex-wrap items-center gap-3 py-3">
                     <Avatar name={row.instructor.name} />
@@ -134,20 +134,20 @@ export default function ReportsPage() {
             {studentRows.length === 0 ? (
               <Empty label="No students at this branch." />
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-line">
                 {studentRows.map((row) => (
                   <div key={row.student.id} className="py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="flex items-center gap-2"><Avatar name={row.student.name} /><span className="text-sm font-bold text-ink">{row.student.name}</span></span>
-                      <p className="text-sm font-semibold text-slate-900">
+                      <p className="text-sm font-semibold text-ink">
                         {row.course ? `${row.completed}/${row.course.totalLessons} lessons` : `${row.completed} lessons`}
                       </p>
                     </div>
-                    <p className="text-sm text-slate-500">
+                    <p className="text-sm text-muted">
                       {row.course ? row.course.name : "No enrolment"} · {formatKm(row.km)} driven
                     </p>
                     {row.course ? (
-                      <div className="mt-2 h-2 rounded-full bg-slate-100">
+                      <div className="mt-2 h-2 rounded-full bg-line">
                         <div
                           className="h-2 rounded-full bg-accent transition-all"
                           style={{ width: `${Math.min(100, (row.completed / row.course.totalLessons) * 100)}%` }}

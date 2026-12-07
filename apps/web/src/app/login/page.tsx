@@ -29,12 +29,12 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="mx-auto grid max-w-4xl overflow-hidden rounded-2xl border border-line bg-white shadow-lift lg:grid-cols-[1fr_1.1fr]">
-      <section className="bg-ink p-7 text-white">
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent text-xl font-extrabold">M</div>
+    <div className="mx-auto grid max-w-4xl overflow-hidden rounded-lg bg-surface lg:grid-cols-[1fr_1.1fr]">
+      <section className="bg-accent p-7 text-white">
+        <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-surface text-xl font-extrabold text-accent">M</div>
         <h1 className="mt-6 text-3xl font-extrabold tracking-tight">Driving-school operations, verified.</h1>
-        <p className="mt-3 text-sm leading-6 text-slate-300">Live lessons, GPS trust scores, branch schedules and review queues in one owner dashboard.</p>
-        <div className="mt-6 space-y-2 text-sm text-slate-200">
+        <p className="mt-3 text-sm leading-6 text-white/80">Live lessons, GPS trust scores, branch schedules and review queues in one owner dashboard.</p>
+        <div className="mt-6 space-y-2 text-sm text-white/90">
           <p>Lesson proof with student check-in</p>
           <p>Branch-scoped access and audit logs</p>
           <p>Reports for instructors and students</p>
@@ -62,7 +62,7 @@ export default function LoginPage() {
         <button type="submit" className={`${primaryButtonClass} w-full`} disabled={submitting}>
           {submitting ? "Signing in…" : "Sign in"}
         </button>
-        <p className="text-xs leading-5 text-slate-500">
+        <p className="text-xs leading-5 text-muted">
           Local demo: run the API with <code>SEED_DEMO_USERS=true</code> and use a demo account from the API seed.
         </p>
       </form>

@@ -1,18 +1,28 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 
+/**
+ * Stage 12 — approved DriveOps Stitch design tokens (mobile).
+ * Warm alabaster background, white surface, carbon ink, cypress primary.
+ * Flat, unboxed, radii capped at 8px. Inter is the system font on device;
+ * JetBrains Mono is approximated with the platform monospace face for
+ * check-in codes and IDs.
+ */
 export const colors = {
-  ink: "#0b1f3a",
-  ink2: "#10294d",
-  accent: "#0e7c86",
-  accentDark: "#0a5f67",
-  accentSoft: "#e6f4f5",
-  canvas: "#f4f7fa",
-  line: "#dbe4ee",
-  muted: "#5b6b7f",
-  success: "#15803d",
-  warning: "#b45309",
+  ink: "#141416",
+  ink2: "#1e1e20",
+  accent: "#1b4d3e",
+  accentDark: "#14382d",
+  accentSoft: "#eaf2ee",
+  canvas: "#f6f6f4",
+  line: "#e4e4e0",
+  muted: "#66666b",
+  success: "#1e6b3a",
+  successSoft: "#eaf4ec",
+  warning: "#a14a0a",
+  warningSoft: "#fbf1e8",
   danger: "#b91c1c",
+  dangerSoft: "#fbefef",
 };
 
 export function Eyebrow({ children }: { children: ReactNode }) {
@@ -103,7 +113,7 @@ export function Field({ label, hint, style, ...props }: FieldProps) {
   return (
     <View style={styles.fieldWrap}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput {...props} style={[styles.field, style]} placeholderTextColor="#94a3b8" />
+      <TextInput {...props} style={[styles.field, style]} placeholderTextColor="#66666b" />
       {hint ? <Text style={styles.fieldHint}>{hint}</Text> : null}
     </View>
   );
@@ -135,6 +145,7 @@ export const uiStyles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   muted: { color: colors.muted, lineHeight: 21 },
   strong: { color: colors.ink, fontWeight: "800" },
+  mono: { fontFamily: "monospace" },
   spacer: { height: 14 },
   buttonRow: { flexDirection: "row", gap: 10 },
   flexButton: { flex: 1 },
@@ -144,30 +155,30 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.accent, fontWeight: "800", textTransform: "uppercase", fontSize: 11, letterSpacing: 0.8 },
   title: { marginTop: 6, fontSize: 28, lineHeight: 32, fontWeight: "800", color: colors.ink },
   subtitle: { marginTop: 6, color: colors.muted, lineHeight: 21, fontSize: 14 },
-  sectionTitle: { marginTop: 24, marginBottom: 10, fontSize: 13, fontWeight: "800", letterSpacing: 0.6, textTransform: "uppercase", color: colors.muted },
-  card: { backgroundColor: "white", borderRadius: 16, padding: 18, borderWidth: 1, borderColor: colors.line },
-  pill: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: "#f1f5f9", borderWidth: 1, borderColor: colors.line },
-  pillGreen: { backgroundColor: "#f0fdf4", borderColor: "#bbf7d0" },
-  pillAmber: { backgroundColor: "#fffbeb", borderColor: "#fde68a" },
-  pillRed: { backgroundColor: "#fef2f2", borderColor: "#fecaca" },
-  pillBlue: { backgroundColor: colors.accentSoft, borderColor: "#99d5da" },
-  pillDot: { width: 7, height: 7, borderRadius: 999, backgroundColor: "#94a3b8" },
-  dotGreen: { backgroundColor: "#22c55e" },
-  dotAmber: { backgroundColor: "#f59e0b" },
-  dotRed: { backgroundColor: "#ef4444" },
+  sectionTitle: { marginTop: 24, marginBottom: 10, fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: colors.muted },
+  card: { backgroundColor: "white", borderRadius: 8, padding: 18 },
+  pill: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: colors.canvas },
+  pillGreen: { backgroundColor: colors.successSoft },
+  pillAmber: { backgroundColor: colors.warningSoft },
+  pillRed: { backgroundColor: colors.dangerSoft },
+  pillBlue: { backgroundColor: colors.accentSoft },
+  pillDot: { width: 7, height: 7, borderRadius: 999, backgroundColor: "#cfcfc9" },
+  dotGreen: { backgroundColor: colors.success },
+  dotAmber: { backgroundColor: colors.warning },
+  dotRed: { backgroundColor: colors.danger },
   dotBlue: { backgroundColor: colors.accent },
-  pillText: { fontSize: 11, fontWeight: "800", color: "#475569" },
-  pillTextGreen: { color: "#166534" },
-  pillTextAmber: { color: "#92400e" },
-  pillTextRed: { color: "#991b1b" },
+  pillText: { fontSize: 11, fontWeight: "800", color: colors.muted },
+  pillTextGreen: { color: colors.success },
+  pillTextAmber: { color: colors.warning },
+  pillTextRed: { color: colors.danger },
   pillTextBlue: { color: colors.accentDark },
-  error: { marginTop: 14, backgroundColor: "#fef2f2", borderColor: "#fecaca", borderWidth: 1, borderRadius: 12, padding: 12 },
-  errorText: { color: "#991b1b", lineHeight: 20, fontWeight: "600" },
-  info: { marginTop: 14, backgroundColor: colors.accentSoft, borderColor: "#99d5da", borderWidth: 1, borderRadius: 12, padding: 12 },
+  error: { marginTop: 14, backgroundColor: colors.dangerSoft, borderRadius: 8, padding: 12 },
+  errorText: { color: colors.danger, lineHeight: 20, fontWeight: "600" },
+  info: { marginTop: 14, backgroundColor: colors.accentSoft, borderRadius: 8, padding: 12 },
   infoText: { color: colors.accentDark, lineHeight: 20, fontWeight: "600" },
   button: {
     minHeight: 54,
-    borderRadius: 12,
+    borderRadius: 8,
     paddingHorizontal: 16,
     paddingVertical: 13,
     alignItems: "center",
@@ -184,25 +195,25 @@ const styles = StyleSheet.create({
   buttonText: { color: "white", fontSize: 16, fontWeight: "800", textAlign: "center" },
   buttonTextSecondary: { color: colors.ink },
   fieldWrap: { marginTop: 14 },
-  fieldLabel: { color: "#334155", fontWeight: "800", marginBottom: 7, fontSize: 13 },
+  fieldLabel: { color: colors.ink, fontWeight: "800", marginBottom: 7, fontSize: 13 },
   field: {
     minHeight: 54,
     backgroundColor: "white",
     borderWidth: 1,
     borderColor: colors.line,
-    borderRadius: 12,
+    borderRadius: 8,
     paddingHorizontal: 14,
     paddingVertical: 12,
     color: colors.ink,
     fontSize: 16,
   },
   fieldHint: { marginTop: 6, color: colors.muted, lineHeight: 18, fontSize: 12 },
-  metric: { width: "47%", backgroundColor: "white", borderRadius: 14, padding: 14, borderWidth: 1, borderColor: colors.line },
+  metric: { width: "47%", backgroundColor: "white", borderRadius: 8, padding: 14 },
   metricLabel: { color: colors.muted, fontSize: 11, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.5 },
   metricValue: { marginTop: 5, fontSize: 21, fontWeight: "800", color: colors.ink },
   metricDetail: { marginTop: 3, color: colors.muted, lineHeight: 17, fontSize: 12 },
-  heroMetric: { backgroundColor: colors.ink, borderRadius: 18, padding: 20 },
-  heroLabel: { color: "#cbd5e1", fontSize: 11, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.7 },
+  heroMetric: { backgroundColor: colors.accent, borderRadius: 8, padding: 20 },
+  heroLabel: { color: "#e4e4e0", fontSize: 11, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.7 },
   heroValue: { marginTop: 6, fontSize: 42, lineHeight: 46, fontWeight: "800", color: "white" },
-  heroDetail: { marginTop: 4, color: "#cbd5e1", lineHeight: 19 },
+  heroDetail: { marginTop: 4, color: "#e4e4e0", lineHeight: 19 },
 });

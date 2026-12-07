@@ -581,7 +581,7 @@ function InstructorApp() {
     return (
       <SafeAreaView style={styles.center}>
         <StatusBar style="dark" />
-        <ActivityIndicator color="#2563eb" />
+        <ActivityIndicator color="#1b4d3e" />
         <Text style={styles.centerText}>Loading instructor app…</Text>
       </SafeAreaView>
     );
@@ -715,7 +715,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#f8fafc" },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#f8fafc", gap: 12 },
-  centerText: { color: "#475569", fontWeight: "600" },
+  safe: { flex: 1, backgroundColor: "#f6f6f4" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#f6f6f4", gap: 12 },
+  centerText: { color: "#66666b", fontWeight: "600" },
 });
