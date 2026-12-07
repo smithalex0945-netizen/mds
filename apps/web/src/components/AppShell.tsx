@@ -11,6 +11,7 @@ const NAV_GROUPS = [
       { href: "/", label: "Overview", mark: "OV" },
       { href: "/lessons", label: "Lessons", mark: "LS" },
       { href: "/reports", label: "Reports", mark: "RP" },
+      { href: "/rto", label: "RTO forms", mark: "RT" },
     ],
   },
   {
