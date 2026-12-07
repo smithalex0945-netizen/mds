@@ -85,8 +85,8 @@ const styles = StyleSheet.create({
   heroWrap: { marginTop: 20 },
   statusRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 12 },
-  cardTitle: { fontSize: 18, fontWeight: "800", color: "#0f172a", marginBottom: 8 },
-  detail: { marginTop: 10, color: "#334155", lineHeight: 20 },
-  exception: { marginTop: 6, color: "#92400e", lineHeight: 20 },
-  note: { marginTop: 12, color: "#64748b", lineHeight: 20 },
+  cardTitle: { fontSize: 18, fontWeight: "800", color: "#141416", marginBottom: 8 },
+  detail: { marginTop: 10, color: "#141416", lineHeight: 20 },
+  exception: { marginTop: 6, color: "#a14a0a", lineHeight: 20 },
+  note: { marginTop: 12, color: "#66666b", lineHeight: 20 },
 });

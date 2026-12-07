@@ -55,13 +55,13 @@ function EnrolmentsSection({ courses }: { courses: Course[] }) {
       {enrolments.length === 0 ? (
         <Empty label="No enrolments yet for this branch." />
       ) : (
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-line">
           {enrolments.map((enrolment) => (
             <div key={enrolment.id} className="py-3">
-              <p className="font-medium text-slate-950">
+              <p className="font-medium text-ink">
                 {studentName(enrolment.studentId)} · {courseName(enrolment.courseId)}
               </p>
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-muted">
                 Enrolled {formatDateTime(enrolment.enrolledAt)}
                 {enrolment.completedAt ? ` · Completed ${formatDateTime(enrolment.completedAt)}` : ""}
               </p>

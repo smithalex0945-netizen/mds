@@ -268,7 +268,7 @@ export default function RtoFormsPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="text-xs uppercase text-muted">
+                    <tr className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                       <th className="py-2 pr-3">Student</th>
                       <th className="py-2 pr-3">Score</th>
                       <th className="py-2 pr-3">Theory h</th>

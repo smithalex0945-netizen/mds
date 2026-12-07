@@ -105,10 +105,10 @@ export function EndLessonScreen({ lesson, session, submitting, error, onBack, on
 
 const styles = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 22 },
-  chip: { borderWidth: 1, borderColor: "#dbe4ee", backgroundColor: "white", borderRadius: 999, paddingHorizontal: 16, paddingVertical: 12, minHeight: 44 },
-  chipActive: { backgroundColor: "#0e7c86", borderColor: "#0e7c86" },
-  chipText: { color: "#334155", fontWeight: "600" },
+  chip: { borderWidth: 1, borderColor: "#e4e4e0", backgroundColor: "white", borderRadius: 999, paddingHorizontal: 16, paddingVertical: 12, minHeight: 44 },
+  chipActive: { backgroundColor: "#1b4d3e", borderColor: "#1b4d3e" },
+  chipText: { color: "#141416", fontWeight: "600" },
   chipTextActive: { color: "white" },
-  cardTitle: { fontSize: 18, fontWeight: "800", color: "#0f172a" },
+  cardTitle: { fontSize: 18, fontWeight: "800", color: "#141416" },
   notes: { minHeight: 104, textAlignVertical: "top" },
 });

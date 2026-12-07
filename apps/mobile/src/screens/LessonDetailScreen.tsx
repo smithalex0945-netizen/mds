@@ -94,6 +94,6 @@ export function LessonDetailScreen({ lesson, starting, error, permissionMessage,
 
 const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 20 },
-  cardTitle: { fontSize: 18, fontWeight: "800", color: "#0b1f3a", marginBottom: 8 },
-  codeField: { fontSize: 24, fontWeight: "800", letterSpacing: 4, textAlign: "center", minHeight: 64 },
+  cardTitle: { fontSize: 18, fontWeight: "800", color: "#141416", marginBottom: 8 },
+  codeField: { fontFamily: "monospace", fontSize: 24, fontWeight: "800", letterSpacing: 4, textAlign: "center", minHeight: 64 },
 });

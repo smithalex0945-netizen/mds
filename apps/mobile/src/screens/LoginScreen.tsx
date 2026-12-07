@@ -71,9 +71,9 @@ export function LoginScreen({ onLogin }: Props) {
 }
 
 const styles = StyleSheet.create({
-  brand: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#0b1f3a", borderRadius: 18, padding: 18, marginBottom: 20 },
-  logo: { width: 48, height: 48, borderRadius: 12, backgroundColor: "#0e7c86", color: "white", fontSize: 24, fontWeight: "800", textAlign: "center", lineHeight: 48, overflow: "hidden" },
+  brand: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#1b4d3e", borderRadius: 8, padding: 18, marginBottom: 20 },
+  logo: { width: 48, height: 48, borderRadius: 8, backgroundColor: "#ffffff", color: "#1b4d3e", fontSize: 24, fontWeight: "800", textAlign: "center", lineHeight: 48, overflow: "hidden" },
   brandTitle: { marginTop: 4, color: "white", fontSize: 17, fontWeight: "800", lineHeight: 22 },
-  cardTitle: { fontSize: 19, fontWeight: "800", color: "#0b1f3a" },
-  note: { marginTop: 16, color: "#64748b", lineHeight: 20 },
+  cardTitle: { fontSize: 19, fontWeight: "800", color: "#141416" },
+  note: { marginTop: 16, color: "#66666b", lineHeight: 20 },
 });
