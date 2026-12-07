@@ -34,6 +34,11 @@ export interface UserRecord {
   role: UserRole;
   isActive: boolean;
   tokenVersion: number;
+  /** Stage 11 — MFA (TOTP): AES-GCM-encrypted secret, enrolment flag/date, scrypt-hashed backup codes. */
+  mfaSecretEncrypted: string | null;
+  mfaEnabled: boolean;
+  mfaEnrolledAt: string | null;
+  mfaBackupCodeHashes: string[] | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -106,7 +111,57 @@ export interface AuditLogRecord {
   entityType: string;
   entityId: string | null;
   metadata: Record<string, unknown> | null;
+  /** Stage 11 — hash chain (see services/audit-chain.ts). Null only for rows written before Stage 11. */
+  prevHash: string | null;
+  entryHash: string | null;
   createdAt: string;
+}
+
+export type ConsentSubjectType = "STUDENT" | "USER";
+export type ConsentPurpose = "LESSON_GPS_TRACKING" | "SARATHI_APPLICATION" | "RTO_FILING" | "MARKETING";
+
+export interface ConsentRecord {
+  id: string;
+  subjectType: ConsentSubjectType;
+  subjectId: string;
+  purpose: ConsentPurpose;
+  granted: boolean;
+  givenAt: string;
+  givenByUserId: string;
+  revokedAt: string | null;
+  source: string | null;
+}
+
+/** Stage 11 — DPDP consent records. */
+export interface ConsentRepository {
+  record(input: {
+    subjectType: ConsentSubjectType;
+    subjectId: string;
+    purpose: ConsentPurpose;
+    granted: boolean;
+    givenByUserId: string;
+    source?: string | null;
+  }): Promise<ConsentRecord>;
+  latest(subjectType: ConsentSubjectType, subjectId: string, purpose: ConsentPurpose): Promise<ConsentRecord | null>;
+  listBySubject(subjectType: ConsentSubjectType, subjectId: string): Promise<ConsentRecord[]>;
+}
+
+export interface PasswordResetTokenRecord {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  expiresAt: string;
+  usedAt: string | null;
+  createdAt: string;
+}
+
+/** Stage 11 — single-use, expiring password-reset tokens (hash stored only). */
+export interface PasswordResetTokenRepository {
+  create(input: { userId: string; tokenHash: string; expiresAt: Date }): Promise<PasswordResetTokenRecord>;
+  findByHash(tokenHash: string): Promise<PasswordResetTokenRecord | null>;
+  markUsed(id: string): Promise<PasswordResetTokenRecord | null>;
+  /** Deletes expired or already-used tokens; returns the count removed. */
+  deleteExpired(): Promise<number>;
 }
 
 /** Stage 10 — Sarathi application number, stored only with explicit consent. */
@@ -342,6 +397,13 @@ export interface UserRepository {
   }): Promise<UserRecord>;
   /** Sets a new password hash and bumps tokenVersion (invalidates access tokens). */
   updatePassword(id: string, passwordHash: string): Promise<UserRecord | null>;
+  /** Stage 11 (DPDP erasure): deactivates the account and replaces name/email/phone with non-identifying values. */
+  anonymise(id: string): Promise<UserRecord | null>;
+  /** Stage 11 — partial MFA update (secret, enabled flag, enrolment date, backup-code hashes). */
+  updateMfa(
+    id: string,
+    input: Partial<Pick<UserRecord, "mfaSecretEncrypted" | "mfaEnabled" | "mfaEnrolledAt" | "mfaBackupCodeHashes">>,
+  ): Promise<UserRecord | null>;
 }
 
 export interface RefreshTokenRepository {
@@ -400,6 +462,8 @@ export interface SarathiApplicationRepository {
     notes?: string | null;
   }): Promise<SarathiApplicationRecord>;
   updateStatus(id: string, status: SarathiApplicationStatus): Promise<SarathiApplicationRecord | null>;
+  /** Stage 11 (DPDP erasure): deletes the student's application-number records (consent proof lives in ConsentRecord). */
+  deleteByStudent(studentId: string): Promise<number>;
 }
 
 /** Stage 10 — Sarathi document checklist (upsert per student + type). */
@@ -420,6 +484,8 @@ export interface SarathiDocumentRepository {
     id: string,
     input: { status: SarathiDocumentStatus; verifiedByUserId?: string | null },
   ): Promise<SarathiDocumentRecord | null>;
+  /** Stage 11 (DPDP erasure): deletes the student's document-checklist rows. */
+  deleteByStudent(studentId: string): Promise<number>;
 }
 
 /** Stage 10 — fee receipts (metadata only). */
@@ -438,6 +504,8 @@ export interface FeeReceiptRepository {
     reference?: string | null;
     recordedByUserId: string;
   }): Promise<FeeReceiptRecord>;
+  /** Stage 11 (DPDP erasure): deletes the student's fee-receipt metadata rows. */
+  deleteByStudent(studentId: string): Promise<number>;
 }
 
 export interface AuditLogRepository {
@@ -449,6 +517,8 @@ export interface AuditLogRepository {
     metadata?: Record<string, unknown> | null;
   }): Promise<AuditLogRecord>;
   list(limit?: number): Promise<AuditLogRecord[]>;
+  /** All rows in chain order (oldest first) for export/verification. */
+  listAll(): Promise<AuditLogRecord[]>;
 }
 
 export interface BranchRepository {
@@ -505,12 +575,12 @@ export interface StudentRepository {
     input: {
       name?: string;
       branchId?: string;
-      phone?: string;
-      address?: string;
-      learnerLicenceNo?: string;
-      learnerLicenceIssuedAt?: string;
-      learnerLicenceExpiry?: string;
-      drivingLicenceNo?: string;
+      phone?: string | null;
+      address?: string | null;
+      learnerLicenceNo?: string | null;
+      learnerLicenceIssuedAt?: string | null;
+      learnerLicenceExpiry?: string | null;
+      drivingLicenceNo?: string | null;
     },
   ): Promise<StudentRecord | null>;
 }
@@ -543,6 +613,20 @@ export interface VehicleRepository {
 }
 
 /** Stage 7 — licence-stage history per student (Form 14 / Sarathi workflow). */
+export interface PaymentRecord {
+  id: string;
+  studentId: string;
+  amountPaise: number;
+  method: string;
+  paidAt: string;
+  reference: string | null;
+}
+
+/** Stage 11 — read-only: payments are financial records, listed for DPDP export and retained on erasure. */
+export interface PaymentRepository {
+  listByStudent(studentId: string): Promise<PaymentRecord[]>;
+}
+
 export interface LicenceStageRepository {
   listByStudent(studentId: string): Promise<LicenceStageRecord[]>;
   create(input: {
@@ -552,6 +636,8 @@ export interface LicenceStageRepository {
     notes?: string;
     referenceNo?: string;
   }): Promise<LicenceStageRecord>;
+  /** Stage 11 (DPDP erasure): nulls licence-number references for a student; stage history itself is retained. */
+  clearReferenceNos(studentId: string): Promise<number>;
 }
 
 export interface CourseRepository {
@@ -650,11 +736,16 @@ export interface LessonSessionRepository {
   getLastGpsPoint(sessionId: string, maxTimestampIso?: string): Promise<GpsPointRecord | null>;
   /** Deletes raw GPS points older than the cutoff (retention job). */
   deleteGpsPointsBefore(cutoffIso: string): Promise<number>;
+  /** Stage 11 (DPDP erasure): deletes every raw GPS point of the student's sessions; summaries stay. */
+  deleteGpsPointsByStudent(studentId: string): Promise<number>;
 }
 
 export interface Repositories {
   users: UserRepository;
   refreshTokens: RefreshTokenRepository;
+  payments: PaymentRepository;
+  passwordResetTokens: PasswordResetTokenRepository;
+  consents: ConsentRepository;
   branches: BranchRepository;
   instructors: InstructorRepository;
   students: StudentRepository;

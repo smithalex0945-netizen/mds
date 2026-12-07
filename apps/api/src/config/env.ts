@@ -71,6 +71,13 @@ const EnvSchema = z.object({
     .default("true")
     .transform((value) => value === "true"),
   GPS_RETENTION_JOB_INTERVAL_MS: z.coerce.number().int().min(1000).default(24 * 60 * 60 * 1000),
+  // Stage 11 — OWNER MFA (TOTP) + password reset.
+  // MFA_ENCRYPTION_KEY: base64-encoded 32-byte AES key for TOTP secrets.
+  // Required in production; without it the dev fallback derives the key
+  // from JWT_SECRET (acceptable for local dev, not for key rotation).
+  MFA_ENCRYPTION_KEY: z.string().optional(),
+  MFA_CHALLENGE_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+  PASSWORD_RESET_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(60),
   // Seeds clearly-marked demo users/data into in-memory repositories.
   // Refused in production.
   SEED_DEMO_USERS: booleanFromString,
@@ -128,6 +135,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     }
     if (parsed.SEED_DEMO_USERS) {
       throw new Error("SEED_DEMO_USERS must not be true in production");
+    }
+    if (!parsed.MFA_ENCRYPTION_KEY) {
+      throw new Error("MFA_ENCRYPTION_KEY must be set in production (32 random bytes, base64-encoded)");
     }
   }
 

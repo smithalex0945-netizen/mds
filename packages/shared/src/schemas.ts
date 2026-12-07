@@ -285,3 +285,62 @@ export type VehicleCreatePayload = z.infer<typeof VehicleCreateSchema>;
 export type CourseCreatePayload = z.infer<typeof CourseCreateSchema>;
 export type EnrolmentCreatePayload = z.infer<typeof EnrolmentCreateSchema>;
 export type LicenceStageCreatePayload = z.infer<typeof LicenceStageCreateSchema>;
+
+// ── Stage 11 — OWNER MFA (TOTP) + password reset ──────────────────────────
+
+/** Six-digit TOTP code, as typed by the user (leading zeros allowed). */
+export const MfaCodeSchema = z.string().regex(/^\d{6}$/, "MFA code must be six digits");
+
+export const MfaEnableSchema = z.object({
+  code: MfaCodeSchema,
+});
+
+export const MfaDisableSchema = z.object({
+  password: z.string().min(1),
+  code: MfaCodeSchema,
+});
+
+/** Second-factor step after a password-valid login. */
+export const MfaVerifySchema = z
+  .object({
+    challenge: z.string().min(1),
+    code: MfaCodeSchema.optional(),
+    backupCode: z.string().min(1).max(20).optional(),
+  })
+  .refine((value) => value.code !== undefined || value.backupCode !== undefined, {
+    message: "Provide a TOTP code or a backup code",
+  });
+
+export const PasswordResetRequestSchema = z.object({
+  email: z.string().email(),
+});
+
+export const PasswordResetConfirmSchema = z.object({
+  token: z.string().min(1),
+  newPassword: PasswordSchema,
+});
+
+// ── Stage 11 — DPDP consent / erasure ─────────────────────────────────────
+
+export const ConsentSubjectTypeSchema = z.enum(["STUDENT", "USER"]);
+export const ConsentPurposeSchema = z.enum(["LESSON_GPS_TRACKING", "SARATHI_APPLICATION", "RTO_FILING", "MARKETING"]);
+
+export const ConsentRecordSchema = z.object({
+  subjectType: ConsentSubjectTypeSchema,
+  subjectId: z.string().min(1),
+  purpose: ConsentPurposeSchema,
+  granted: z.boolean(),
+  source: z.string().max(100).optional(),
+});
+
+export const EraseStudentSchema = z.object({
+  studentId: z.string().min(1),
+  /** Must be true: erasure is destructive and cannot be undone. */
+  confirm: z.literal(true),
+});
+
+export type MfaVerifyPayload = z.infer<typeof MfaVerifySchema>;
+export type PasswordResetRequestPayload = z.infer<typeof PasswordResetRequestSchema>;
+export type PasswordResetConfirmPayload = z.infer<typeof PasswordResetConfirmSchema>;
+export type ConsentRecordPayload = z.infer<typeof ConsentRecordSchema>;
+export type EraseStudentPayload = z.infer<typeof EraseStudentSchema>;

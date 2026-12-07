@@ -1,8 +1,10 @@
 import { randomInt, randomUUID } from "node:crypto";
+import { AUDIT_CHAIN_GENESIS, computeAuditEntryHash } from "../services/audit-chain";
 import {
   ConflictError,
   type AuditLogRecord,
   type BranchRecord,
+  type ConsentRecord,
   type CourseRecord,
   type EnrolmentRecord,
   type FeeReceiptRecord,
@@ -14,6 +16,8 @@ import {
   type LessonSessionRecord,
   type LicenceStageRecord,
   type Page,
+  type PasswordResetTokenRecord,
+  type PaymentRecord,
   type RefreshTokenRecord,
   type Repositories,
   type SarathiApplicationRecord,
@@ -43,6 +47,8 @@ interface PrismaLike {
   $transaction<T>(fn: (tx: PrismaLike) => Promise<T>): Promise<T>;
   user: Delegate<Record<string, unknown>>;
   refreshToken: Delegate<Record<string, unknown>>;
+  passwordResetToken: Delegate<Record<string, unknown>>;
+  consentRecord: Delegate<Record<string, unknown>>;
   branch: Delegate<Record<string, unknown>>;
   instructor: Delegate<Record<string, unknown>>;
   student: Delegate<Record<string, unknown>>;
@@ -57,6 +63,7 @@ interface PrismaLike {
   sarathiDocument: Delegate<Record<string, unknown>>;
   feeReceipt: Delegate<Record<string, unknown>>;
   gpsPoint: Delegate<Record<string, unknown>>;
+  payment: Delegate<Record<string, unknown>>;
   lessonSkill: Delegate<Record<string, unknown>>;
   sessionException: Delegate<Record<string, unknown>>;
   auditLog: Delegate<Record<string, unknown>>;
@@ -79,6 +86,10 @@ function toUser(row: Record<string, unknown>): UserRecord {
     role: row.role as UserRecord["role"],
     isActive: Boolean(row.isActive),
     tokenVersion: Number(row.tokenVersion ?? 1),
+    mfaSecretEncrypted: strOrNull(row.mfaSecretEncrypted),
+    mfaEnabled: Boolean(row.mfaEnabled),
+    mfaEnrolledAt: isoOrNull(row.mfaEnrolledAt),
+    mfaBackupCodeHashes: Array.isArray(row.mfaBackupCodeHashes) ? (row.mfaBackupCodeHashes as string[]) : null,
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
   };
@@ -196,6 +207,44 @@ function toAuditLog(row: Record<string, unknown>): AuditLogRecord {
     entityType: String(row.entityType),
     entityId: strOrNull(row.entityId),
     metadata: (row.metadata as Record<string, unknown> | null) ?? null,
+    prevHash: strOrNull(row.prevHash),
+    entryHash: strOrNull(row.entryHash),
+    createdAt: iso(row.createdAt),
+  };
+}
+
+function toPayment(row: Record<string, unknown>): PaymentRecord {
+  return {
+    id: String(row.id),
+    studentId: String(row.studentId),
+    amountPaise: Number(row.amountPaise),
+    method: String(row.method),
+    paidAt: iso(row.paidAt),
+    reference: strOrNull(row.reference),
+  };
+}
+
+function toConsentRecord(row: Record<string, unknown>): ConsentRecord {
+  return {
+    id: String(row.id),
+    subjectType: row.subjectType as ConsentRecord["subjectType"],
+    subjectId: String(row.subjectId),
+    purpose: row.purpose as ConsentRecord["purpose"],
+    granted: Boolean(row.granted),
+    givenAt: iso(row.givenAt),
+    givenByUserId: String(row.givenByUserId),
+    revokedAt: isoOrNull(row.revokedAt),
+    source: strOrNull(row.source),
+  };
+}
+
+function toPasswordResetToken(row: Record<string, unknown>): PasswordResetTokenRecord {
+  return {
+    id: String(row.id),
+    userId: String(row.userId),
+    tokenHash: String(row.tokenHash),
+    expiresAt: iso(row.expiresAt),
+    usedAt: isoOrNull(row.usedAt),
     createdAt: iso(row.createdAt),
   };
 }
@@ -435,6 +484,90 @@ export async function createPrismaRepositories(): Promise<Repositories> {
           }),
         );
       },
+      async updateMfa(id, input) {
+        const existing = await prisma.user.findUnique({ where: { id } });
+        if (!existing) return null;
+        return toUser(await prisma.user.update({ where: { id }, data: { ...input } }));
+      },
+      async anonymise(id) {
+        const existing = await prisma.user.findUnique({ where: { id } });
+        if (!existing) return null;
+        return toUser(
+          await prisma.user.update({
+            where: { id },
+            data: {
+              name: "Erased user",
+              email: null,
+              phone: null,
+              passwordHash: null,
+              isActive: false,
+              tokenVersion: { increment: 1 },
+              mfaSecretEncrypted: null,
+              mfaEnabled: false,
+              mfaEnrolledAt: null,
+              mfaBackupCodeHashes: null,
+            },
+          }),
+        );
+      },
+    },
+    passwordResetTokens: {
+      async create(input) {
+        return toPasswordResetToken(
+          await prisma.passwordResetToken.create({
+            data: { userId: input.userId, tokenHash: input.tokenHash, expiresAt: input.expiresAt },
+          }),
+        );
+      },
+      async findByHash(tokenHash) {
+        const row = await prisma.passwordResetToken.findUnique({ where: { tokenHash } });
+        return row ? toPasswordResetToken(row) : null;
+      },
+      async markUsed(id) {
+        const existing = await prisma.passwordResetToken.findUnique({ where: { id } });
+        if (!existing) return null;
+        return toPasswordResetToken(
+          await prisma.passwordResetToken.update({ where: { id }, data: { usedAt: new Date() } }),
+        );
+      },
+      async deleteExpired() {
+        const result = await prisma.passwordResetToken.deleteMany({
+          where: { OR: [{ usedAt: { not: null } }, { expiresAt: { lte: new Date() } }] },
+        });
+        return result.count;
+      },
+    },
+    consents: {
+      async record(input) {
+        return toConsentRecord(
+          await prisma.consentRecord.create({
+            data: {
+              subjectType: input.subjectType,
+              subjectId: input.subjectId,
+              purpose: input.purpose,
+              granted: input.granted,
+              givenByUserId: input.givenByUserId,
+              revokedAt: input.granted ? null : new Date(),
+              source: input.source ?? null,
+            },
+          }),
+        );
+      },
+      async latest(subjectType, subjectId, purpose) {
+        const rows = await prisma.consentRecord.findMany({
+          where: { subjectType, subjectId, purpose },
+          orderBy: [{ givenAt: "desc" }, { id: "desc" }],
+          take: 1,
+        });
+        return rows[0] ? toConsentRecord(rows[0]) : null;
+      },
+      async listBySubject(subjectType, subjectId) {
+        const rows = await prisma.consentRecord.findMany({
+          where: { subjectType, subjectId },
+          orderBy: [{ givenAt: "asc" }, { id: "asc" }],
+        });
+        return rows.map(toConsentRecord);
+      },
     },
     refreshTokens: {
       async create(input) {
@@ -494,23 +627,55 @@ export async function createPrismaRepositories(): Promise<Repositories> {
         });
       },
     },
+    payments: {
+      async listByStudent(studentId) {
+        const rows = await prisma.payment.findMany({ where: { studentId }, orderBy: { paidAt: "desc" } });
+        return rows.map(toPayment);
+      },
+    },
     auditLogs: {
       async create(input) {
-        return toAuditLog(
-          await prisma.auditLog.create({
-            data: {
-              userId: input.userId,
-              action: input.action,
-              entityType: input.entityType,
-              entityId: input.entityId ?? null,
-              metadata: input.metadata ?? null,
-            },
-          }),
-        );
+        // Chain inside one transaction: read the previous hash and insert
+        // the new link together. Under concurrent writers on multiple
+        // instances two inserts can still read the same previous hash
+        // (forked chain); single-instance deployment is the pilot
+        // constraint, and GET /audit/verify detects a fork.
+        return prisma.$transaction(async (tx) => {
+          const last = await tx.auditLog.findMany({ orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 });
+          const prevHash = last[0] ? String(last[0].entryHash ?? AUDIT_CHAIN_GENESIS) : AUDIT_CHAIN_GENESIS;
+          const createdAt = new Date();
+          const entryHash = computeAuditEntryHash({
+            prevHash,
+            createdAt: createdAt.toISOString(),
+            userId: input.userId,
+            action: input.action,
+            entityType: input.entityType,
+            entityId: input.entityId ?? null,
+            metadata: input.metadata ?? null,
+          });
+          return toAuditLog(
+            await tx.auditLog.create({
+              data: {
+                userId: input.userId,
+                action: input.action,
+                entityType: input.entityType,
+                entityId: input.entityId ?? null,
+                metadata: input.metadata ?? null,
+                prevHash,
+                entryHash,
+                createdAt,
+              },
+            }),
+          );
+        });
       },
       async list(limit = 100) {
         const rows = await prisma.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: limit });
         return rows.map(toAuditLog).reverse();
+      },
+      async listAll() {
+        const rows = await prisma.auditLog.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+        return rows.map(toAuditLog);
       },
     },
     branches: {
@@ -878,6 +1043,13 @@ export async function createPrismaRepositories(): Promise<Repositories> {
         });
         return rows.map(toLicenceStage);
       },
+      async clearReferenceNos(studentId) {
+        const result = await prisma.licenceStage.updateMany({
+          where: { studentId, referenceNo: { not: null } },
+          data: { referenceNo: null },
+        });
+        return result.count;
+      },
       async create(input) {
         return toLicenceStage(
           await prisma.licenceStage.create({
@@ -1015,6 +1187,10 @@ export async function createPrismaRepositories(): Promise<Repositories> {
         const row = await prisma.sarathiApplication.update({ where: { id }, data: { status } });
         return row ? toSarathiApplication(row) : null;
       },
+      async deleteByStudent(studentId) {
+        const result = await prisma.sarathiApplication.deleteMany({ where: { studentId } });
+        return result.count;
+      },
     },
     sarathiDocuments: {
       async listByStudent(studentId) {
@@ -1074,6 +1250,10 @@ export async function createPrismaRepositories(): Promise<Repositories> {
         });
         return row ? toSarathiDocument(row) : null;
       },
+      async deleteByStudent(studentId) {
+        const result = await prisma.sarathiDocument.deleteMany({ where: { studentId } });
+        return result.count;
+      },
     },
     feeReceipts: {
       async listByStudent(studentId) {
@@ -1109,6 +1289,10 @@ export async function createPrismaRepositories(): Promise<Repositories> {
           if (isUniqueViolation(error)) throw new ConflictError("Receipt number already recorded");
           throw error;
         }
+      },
+      async deleteByStudent(studentId) {
+        const result = await prisma.feeReceipt.deleteMany({ where: { studentId } });
+        return result.count;
       },
     },
     lessonSessions: {
@@ -1230,6 +1414,10 @@ export async function createPrismaRepositories(): Promise<Repositories> {
       },
       async deleteGpsPointsBefore(cutoffIso) {
         const result = await prisma.gpsPoint.deleteMany({ where: { timestamp: { lt: new Date(cutoffIso) } } });
+        return result.count;
+      },
+      async deleteGpsPointsByStudent(studentId) {
+        const result = await prisma.gpsPoint.deleteMany({ where: { session: { studentId } } });
         return result.count;
       },
     },
