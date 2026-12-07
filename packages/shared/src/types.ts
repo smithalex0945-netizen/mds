@@ -16,6 +16,20 @@ export type LessonStatus = "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLE
 
 export type LessonSessionStatus = "ACTIVE" | "COMPLETED" | "SIGNAL_LOST" | "DISPUTED" | "VOID";
 
+/** Stage 7 — RTO data foundation enums (Forms 14/15/5). */
+export type PremisesOwnership = "OWNED" | "LEASED";
+export type VehicleClass = "LMV" | "MCWG" | "MCWOG" | "HMV" | "OTHER";
+export type LessonKind = "THEORY" | "PRACTICAL" | "SIMULATOR";
+export type AttendanceStatus = "PRESENT" | "ABSENT" | "LATE";
+export type LicenceStageType =
+  | "ENQUIRY"
+  | "LL_APPLIED"
+  | "LL_ISSUED"
+  | "TEST_ELIGIBLE"
+  | "TEST_BOOKED"
+  | "DL_ISSUED"
+  | "RETEST_REQUIRED";
+
 export interface GpsProcessingOptions {
   maxAccuracyMeters?: number;
   maxPlausibleSpeedKmh?: number;

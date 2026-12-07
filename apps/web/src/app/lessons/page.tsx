@@ -58,6 +58,8 @@ export default function LessonsPage() {
     startsAt: toLocalInput(now),
     endsAt: toLocalInput(new Date(now.getTime() + 60 * 60 * 1000)),
     plannedKm: "",
+    // Stage 7: lesson kind feeds the Form 15 daily log. Blank = not recorded.
+    lessonKind: "",
   });
 
   const load = useCallback(async () => {
@@ -102,6 +104,7 @@ export default function LessonsPage() {
         startsAt: new Date(form.startsAt).toISOString(),
         endsAt: new Date(form.endsAt).toISOString(),
         plannedKm: form.plannedKm ? Number(form.plannedKm) : undefined,
+        lessonKind: form.lessonKind || undefined,
       });
       setNotice(`Lesson created. Student check-in code: ${result.data.checkInCode}`);
       await load();
@@ -180,6 +183,8 @@ export default function LessonsPage() {
                           <p className="truncate text-sm font-bold text-ink">{studentName(lesson.studentId)}</p>
                           <p className="truncate text-xs leading-5 text-muted">
                             {instructorName(lesson.instructorId)} · {vehicleLabel(lesson.vehicleId)}
+                            {lesson.lessonKind ? ` · ${lesson.lessonKind}` : ""}
+                            {lesson.attendanceStatus ? ` · Attendance ${lesson.attendanceStatus}` : ""}
                             {lesson.plannedKm ? ` · Planned ${lesson.plannedKm} km` : ""} · {formatDateTime(lesson.startsAt)}
                           </p>
                         </div>
@@ -253,6 +258,14 @@ export default function LessonsPage() {
               </div>
               <Field label="Planned km (optional)">
                 <input className={inputClass} type="number" step="any" min="0" value={form.plannedKm} onChange={(e) => setForm({ ...form, plannedKm: e.target.value })} />
+              </Field>
+              <Field label="Lesson kind (optional — Form 15)">
+                <select className={inputClass} value={form.lessonKind} onChange={(e) => setForm({ ...form, lessonKind: e.target.value })}>
+                  <option value="">Not recorded</option>
+                  <option value="THEORY">Theory</option>
+                  <option value="PRACTICAL">Practical</option>
+                  <option value="SIMULATOR">Simulator</option>
+                </select>
               </Field>
               <button type="submit" className={primaryButtonClass} disabled={saving}>
                 {saving ? "Scheduling…" : "Schedule lesson"}

@@ -40,6 +40,21 @@ export const GpsBatchSchema = z.object({
 
 export const LessonStatusSchema = z.enum(["SCHEDULED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "NO_SHOW"]);
 
+// Stage 7 — RTO data foundation enums (Forms 14/15/5).
+export const PremisesOwnershipSchema = z.enum(["OWNED", "LEASED"]);
+export const VehicleClassSchema = z.enum(["LMV", "MCWG", "MCWOG", "HMV", "OTHER"]);
+export const LessonKindSchema = z.enum(["THEORY", "PRACTICAL", "SIMULATOR"]);
+export const AttendanceStatusSchema = z.enum(["PRESENT", "ABSENT", "LATE"]);
+export const LicenceStageTypeSchema = z.enum([
+  "ENQUIRY",
+  "LL_APPLIED",
+  "LL_ISSUED",
+  "TEST_ELIGIBLE",
+  "TEST_BOOKED",
+  "DL_ISSUED",
+  "RETEST_REQUIRED",
+]);
+
 export const LessonCreateSchema = z
   .object({
     branchId: z.string().min(1),
@@ -50,6 +65,9 @@ export const LessonCreateSchema = z
     startsAt: z.string().datetime(),
     endsAt: z.string().datetime(),
     plannedKm: z.number().nonnegative().max(500).optional(),
+    // Stage 7: lesson kind feeds the Form 15 daily log. Optional — when
+    // omitted the kind is recorded as missing (null), not defaulted.
+    lessonKind: LessonKindSchema.optional(),
   })
   .refine((value) => Date.parse(value.endsAt) > Date.parse(value.startsAt), {
     message: "endsAt must be after startsAt",
@@ -67,6 +85,10 @@ export const LessonUpdateSchema = z
     endsAt: z.string().datetime().optional(),
     plannedKm: z.number().nonnegative().max(500).nullable().optional(),
     status: LessonStatusSchema.optional(),
+    // Stage 7: lesson kind + attendance (Form 15). attendanceMarkedAt is
+    // set server-side when attendanceStatus is written, not by clients.
+    lessonKind: LessonKindSchema.nullable().optional(),
+    attendanceStatus: AttendanceStatusSchema.nullable().optional(),
   })
   .refine(
     (value) =>
@@ -116,15 +138,40 @@ export const ChangePasswordSchema = z.object({
   newPassword: PasswordSchema,
 });
 
-export const BranchCreateSchema = z.object({
+const BranchCreateBaseSchema = z.object({
   name: z.string().min(1).max(200),
   city: z.string().min(1).max(100),
   address: z.string().max(500).optional(),
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
+  // Stage 7: Form 11 school licence + premises. All optional — missing
+  // stays missing (null) and is reported by GET /branches/:id/rto-profile.
+  schoolLicenceNo: z.string().max(100).optional(),
+  schoolLicenceIssuingAuthority: z.string().max(200).optional(),
+  schoolLicenceIssuedAt: z.string().datetime().optional(),
+  schoolLicenceExpiry: z.string().datetime().optional(),
+  premisesOwnership: PremisesOwnershipSchema.optional(),
+  premisesAreaSqFt: z.number().positive().max(1_000_000).optional(),
+  classroomCapacity: z.number().int().positive().max(10_000).optional(),
 });
 
-export const BranchUpdateSchema = BranchCreateSchema.partial();
+const schoolLicenceDatesValid = (value: {
+  schoolLicenceIssuedAt?: string;
+  schoolLicenceExpiry?: string;
+}): boolean =>
+  value.schoolLicenceIssuedAt === undefined ||
+  value.schoolLicenceExpiry === undefined ||
+  Date.parse(value.schoolLicenceExpiry) > Date.parse(value.schoolLicenceIssuedAt);
+
+export const BranchCreateSchema = BranchCreateBaseSchema.refine(schoolLicenceDatesValid, {
+  message: "schoolLicenceExpiry must be after schoolLicenceIssuedAt",
+  path: ["schoolLicenceExpiry"],
+});
+
+export const BranchUpdateSchema = BranchCreateBaseSchema.partial().refine(schoolLicenceDatesValid, {
+  message: "schoolLicenceExpiry must be after schoolLicenceIssuedAt",
+  path: ["schoolLicenceExpiry"],
+});
 
 export const InstructorCreateSchema = z.object({
   name: z.string().min(1).max(200),
@@ -133,6 +180,10 @@ export const InstructorCreateSchema = z.object({
   branchId: z.string().min(1),
   licenceNumber: z.string().max(100).optional(),
   licenceExpiry: z.string().datetime().optional(),
+  // Stage 7: issuing RTO, licence class taught, years of experience.
+  licenceIssuingAuthority: z.string().max(200).optional(),
+  licenceClass: VehicleClassSchema.optional(),
+  experienceYears: z.number().int().min(0).max(80).optional(),
 });
 
 export const InstructorUpdateSchema = z.object({
@@ -140,25 +191,56 @@ export const InstructorUpdateSchema = z.object({
   branchId: z.string().min(1).optional(),
   licenceNumber: z.string().max(100).optional(),
   licenceExpiry: z.string().datetime().optional(),
+  licenceIssuingAuthority: z.string().max(200).optional(),
+  licenceClass: VehicleClassSchema.nullable().optional(),
+  experienceYears: z.number().int().min(0).max(80).nullable().optional(),
 });
 
-export const StudentCreateSchema = z.object({
+const StudentCreateBaseSchema = z.object({
   name: z.string().min(1).max(200),
   branchId: z.string().min(1),
   phone: z.string().max(30).optional(),
+  // Stage 7: Form 14 register fields + learner licence details.
+  address: z.string().max(500).optional(),
+  learnerLicenceNo: z.string().max(100).optional(),
+  learnerLicenceIssuedAt: z.string().datetime().optional(),
+  learnerLicenceExpiry: z.string().datetime().optional(),
+  drivingLicenceNo: z.string().max(100).optional(),
 });
 
-export const StudentUpdateSchema = StudentCreateSchema.partial();
+const learnerLicenceDatesValid = (value: {
+  learnerLicenceIssuedAt?: string;
+  learnerLicenceExpiry?: string;
+}): boolean =>
+  value.learnerLicenceIssuedAt === undefined ||
+  value.learnerLicenceExpiry === undefined ||
+  Date.parse(value.learnerLicenceExpiry) > Date.parse(value.learnerLicenceIssuedAt);
+
+export const StudentCreateSchema = StudentCreateBaseSchema.refine(learnerLicenceDatesValid, {
+  message: "learnerLicenceExpiry must be after learnerLicenceIssuedAt",
+  path: ["learnerLicenceExpiry"],
+});
+
+export const StudentUpdateSchema = StudentCreateBaseSchema.partial().refine(learnerLicenceDatesValid, {
+  message: "learnerLicenceExpiry must be after learnerLicenceIssuedAt",
+  path: ["learnerLicenceExpiry"],
+});
 
 export const VehicleCreateSchema = z.object({
   branchId: z.string().min(1),
   registrationNo: z.string().min(1).max(30),
   label: z.string().min(1).max(200),
   transmission: z.string().max(50).optional(),
+  // Stage 7: vehicle class, dual-control fitment, fitness expiry.
+  vehicleClass: VehicleClassSchema.optional(),
+  dualControl: z.boolean().default(false),
+  fitnessExpiry: z.string().datetime().optional(),
 });
 
 export const VehicleUpdateSchema = VehicleCreateSchema.partial().extend({
   isActive: z.boolean().optional(),
+  vehicleClass: VehicleClassSchema.nullable().optional(),
+  fitnessExpiry: z.string().datetime().nullable().optional(),
 });
 
 export const CourseCreateSchema = z.object({
@@ -167,6 +249,11 @@ export const CourseCreateSchema = z.object({
   plannedKmPerLesson: z.number().nonnegative().optional(),
   includesSimulator: z.boolean().default(false),
   includesClassroom: z.boolean().default(false),
+  // Stage 7: prescribed syllabus hours (theory / practical) for Form 5
+  // gating in Stage 9. Null means not yet recorded.
+  theoryHours: z.number().nonnegative().max(10_000).optional(),
+  practicalHours: z.number().nonnegative().max(10_000).optional(),
+  syllabusVersion: z.string().max(100).optional(),
 });
 
 export const CourseUpdateSchema = CourseCreateSchema.partial();
@@ -174,6 +261,13 @@ export const CourseUpdateSchema = CourseCreateSchema.partial();
 export const EnrolmentCreateSchema = z.object({
   studentId: z.string().min(1),
   courseId: z.string().min(1),
+});
+
+export const LicenceStageCreateSchema = z.object({
+  stage: LicenceStageTypeSchema,
+  occurredAt: z.string().datetime(),
+  notes: z.string().max(2000).optional(),
+  referenceNo: z.string().max(100).optional(),
 });
 
 export type LessonCreatePayload = z.infer<typeof LessonCreateSchema>;
@@ -190,3 +284,4 @@ export type StudentCreatePayload = z.infer<typeof StudentCreateSchema>;
 export type VehicleCreatePayload = z.infer<typeof VehicleCreateSchema>;
 export type CourseCreatePayload = z.infer<typeof CourseCreateSchema>;
 export type EnrolmentCreatePayload = z.infer<typeof EnrolmentCreateSchema>;
+export type LicenceStageCreatePayload = z.infer<typeof LicenceStageCreateSchema>;

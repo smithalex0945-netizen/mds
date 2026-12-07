@@ -1,4 +1,14 @@
-import type { GpsPointInput, LessonSessionStatus, LessonStatus, UserRole } from "@mds/shared";
+import type {
+  AttendanceStatus,
+  GpsPointInput,
+  LessonKind,
+  LessonSessionStatus,
+  LessonStatus,
+  LicenceStageType,
+  PremisesOwnership,
+  UserRole,
+  VehicleClass,
+} from "@mds/shared";
 
 export interface Page<T> {
   data: T[];
@@ -56,6 +66,14 @@ export interface BranchRecord {
   address: string | null;
   latitude: number | null;
   longitude: number | null;
+  /** Stage 7 — Form 11 school licence + premises. Null = not recorded. */
+  schoolLicenceNo: string | null;
+  schoolLicenceIssuingAuthority: string | null;
+  schoolLicenceIssuedAt: string | null;
+  schoolLicenceExpiry: string | null;
+  premisesOwnership: PremisesOwnership | null;
+  premisesAreaSqFt: number | null;
+  classroomCapacity: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -68,6 +86,10 @@ export interface InstructorRecord {
   email: string | null;
   licenceNumber: string | null;
   licenceExpiry: string | null;
+  /** Stage 7 — issuing RTO, licence class taught, years of experience. */
+  licenceIssuingAuthority: string | null;
+  licenceClass: VehicleClass | null;
+  experienceYears: number | null;
 }
 
 export interface StudentRecord {
@@ -76,6 +98,12 @@ export interface StudentRecord {
   branchId: string;
   name: string;
   phone: string | null;
+  /** Stage 7 — Form 14 register fields + learner licence details. */
+  address: string | null;
+  learnerLicenceNo: string | null;
+  learnerLicenceIssuedAt: string | null;
+  learnerLicenceExpiry: string | null;
+  drivingLicenceNo: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -86,6 +114,10 @@ export interface VehicleRecord {
   registrationNo: string;
   label: string;
   transmission: string | null;
+  /** Stage 7 — vehicle class, dual-control fitment, fitness expiry. */
+  vehicleClass: VehicleClass | null;
+  dualControl: boolean;
+  fitnessExpiry: string | null;
   isActive: boolean;
 }
 
@@ -96,6 +128,20 @@ export interface CourseRecord {
   plannedKmPerLesson: number | null;
   includesSimulator: boolean;
   includesClassroom: boolean;
+  /** Stage 7 — prescribed syllabus hours (theory / practical). */
+  theoryHours: number | null;
+  practicalHours: number | null;
+  syllabusVersion: string | null;
+}
+
+export interface LicenceStageRecord {
+  id: string;
+  studentId: string;
+  stage: LicenceStageType;
+  occurredAt: string;
+  notes: string | null;
+  /** Stage 7 — reference number for the stage event (e.g. LL number). */
+  referenceNo: string | null;
 }
 
 export interface EnrolmentRecord {
@@ -117,6 +163,10 @@ export interface LessonRecord {
   endsAt: string;
   plannedKm: number | null;
   status: LessonStatus;
+  /** Stage 7 — lesson kind + attendance feed the Form 15 daily log. */
+  lessonKind: LessonKind | null;
+  attendanceStatus: AttendanceStatus | null;
+  attendanceMarkedAt: string | null;
   checkInCode: string;
   checkInExpiresAt: string;
   checkInAttempts: number;
@@ -228,28 +278,89 @@ export interface InstructorRepository {
     branchId: string;
     licenceNumber?: string;
     licenceExpiry?: string;
+    licenceIssuingAuthority?: string;
+    licenceClass?: VehicleClass;
+    experienceYears?: number;
   }): Promise<InstructorRecord>;
   update(
     id: string,
-    input: { name?: string; branchId?: string; licenceNumber?: string; licenceExpiry?: string },
+    input: {
+      name?: string;
+      branchId?: string;
+      licenceNumber?: string;
+      licenceExpiry?: string;
+      licenceIssuingAuthority?: string;
+      licenceClass?: VehicleClass | null;
+      experienceYears?: number | null;
+    },
   ): Promise<InstructorRecord | null>;
 }
 
 export interface StudentRepository {
   list(query: ListQuery): Promise<Page<StudentRecord>>;
   getById(id: string): Promise<StudentRecord | null>;
-  create(input: { name: string; branchId: string; phone?: string }): Promise<StudentRecord>;
-  update(id: string, input: { name?: string; branchId?: string; phone?: string }): Promise<StudentRecord | null>;
+  create(input: {
+    name: string;
+    branchId: string;
+    phone?: string;
+    address?: string;
+    learnerLicenceNo?: string;
+    learnerLicenceIssuedAt?: string;
+    learnerLicenceExpiry?: string;
+    drivingLicenceNo?: string;
+  }): Promise<StudentRecord>;
+  update(
+    id: string,
+    input: {
+      name?: string;
+      branchId?: string;
+      phone?: string;
+      address?: string;
+      learnerLicenceNo?: string;
+      learnerLicenceIssuedAt?: string;
+      learnerLicenceExpiry?: string;
+      drivingLicenceNo?: string;
+    },
+  ): Promise<StudentRecord | null>;
 }
 
 export interface VehicleRepository {
   list(query: ListQuery): Promise<Page<VehicleRecord>>;
   getById(id: string): Promise<VehicleRecord | null>;
-  create(input: { branchId: string; registrationNo: string; label: string; transmission?: string }): Promise<VehicleRecord>;
+  create(input: {
+    branchId: string;
+    registrationNo: string;
+    label: string;
+    transmission?: string;
+    vehicleClass?: VehicleClass;
+    dualControl?: boolean;
+    fitnessExpiry?: string;
+  }): Promise<VehicleRecord>;
   update(
     id: string,
-    input: { branchId?: string; registrationNo?: string; label?: string; transmission?: string; isActive?: boolean },
+    input: {
+      branchId?: string;
+      registrationNo?: string;
+      label?: string;
+      transmission?: string;
+      vehicleClass?: VehicleClass | null;
+      dualControl?: boolean;
+      fitnessExpiry?: string | null;
+      isActive?: boolean;
+    },
   ): Promise<VehicleRecord | null>;
+}
+
+/** Stage 7 — licence-stage history per student (Form 14 / Sarathi workflow). */
+export interface LicenceStageRepository {
+  listByStudent(studentId: string): Promise<LicenceStageRecord[]>;
+  create(input: {
+    studentId: string;
+    stage: LicenceStageType;
+    occurredAt: string;
+    notes?: string;
+    referenceNo?: string;
+  }): Promise<LicenceStageRecord>;
 }
 
 export interface CourseRepository {
@@ -285,6 +396,7 @@ export interface LessonRepository {
     startsAt: string;
     endsAt: string;
     plannedKm?: number | null;
+    lessonKind?: LessonKind | null;
   }): Promise<LessonRecord>;
   update(
     id: string,
@@ -298,6 +410,9 @@ export interface LessonRepository {
       endsAt: string;
       plannedKm: number | null;
       status: LessonStatus;
+      lessonKind: LessonKind | null;
+      attendanceStatus: AttendanceStatus | null;
+      attendanceMarkedAt: string | null;
       checkInExpiresAt: string;
       checkInAttempts: number;
       checkInLockedUntil: string | null;
@@ -357,6 +472,7 @@ export interface Repositories {
   enrolments: EnrolmentRepository;
   lessons: LessonRepository;
   lessonSessions: LessonSessionRepository;
+  licenceStages: LicenceStageRepository;
   auditLogs: AuditLogRepository;
   /** "prisma" in production wiring, "memory" for local dev/tests. */
   kind: "prisma" | "memory";

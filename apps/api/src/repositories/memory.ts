@@ -10,6 +10,7 @@ import {
   type InstructorRecord,
   type LessonRecord,
   type LessonSessionRecord,
+  type LicenceStageRecord,
   type ListQuery,
   type Page,
   type RefreshTokenRecord,
@@ -46,25 +47,33 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
   const enrolments: EnrolmentRecord[] = [];
   const lessons: LessonRecord[] = [];
   const lessonSessions: LessonSessionRecord[] = [];
+  const licenceStages: LicenceStageRecord[] = [];
   const gpsPoints: GpsPointRecord[] = [];
   const auditLogs: AuditLogRecord[] = [];
 
   if (options.seedDemo) {
     branches.push(
-      { id: "branch-demo-1", name: "Demo Branch — Nehru Nagar", city: "Belagavi", address: null, latitude: null, longitude: null, createdAt: now(), updatedAt: now() },
-      { id: "branch-demo-2", name: "Demo Branch — Angol", city: "Belagavi", address: null, latitude: null, longitude: null, createdAt: now(), updatedAt: now() },
+      // Stage 7: branch-demo-1 has a partially recorded Form 11 licence
+      // (number + authority + issue date, but no expiry or premises) so
+      // the RTO profile reports the rest as missing. branch-demo-2 has
+      // nothing recorded.
+      { id: "branch-demo-1", name: "Demo Branch — Nehru Nagar", city: "Belagavi", address: null, latitude: null, longitude: null, schoolLicenceNo: "KA51/DL/2024/0001", schoolLicenceIssuingAuthority: "RTO Belagavi", schoolLicenceIssuedAt: "2024-04-01T00:00:00.000Z", schoolLicenceExpiry: null, premisesOwnership: null, premisesAreaSqFt: null, classroomCapacity: null, createdAt: now(), updatedAt: now() },
+      { id: "branch-demo-2", name: "Demo Branch — Angol", city: "Belagavi", address: null, latitude: null, longitude: null, schoolLicenceNo: null, schoolLicenceIssuingAuthority: null, schoolLicenceIssuedAt: null, schoolLicenceExpiry: null, premisesOwnership: null, premisesAreaSqFt: null, classroomCapacity: null, createdAt: now(), updatedAt: now() },
     );
     courses.push(
-      { id: "course-demo-1", name: "30-day LMV", totalLessons: 30, plannedKmPerLesson: 8, includesSimulator: true, includesClassroom: true },
-      { id: "course-demo-2", name: "15-day LMV", totalLessons: 15, plannedKmPerLesson: null, includesSimulator: true, includesClassroom: true },
+      { id: "course-demo-1", name: "30-day LMV", totalLessons: 30, plannedKmPerLesson: 8, includesSimulator: true, includesClassroom: true, theoryHours: 8, practicalHours: 20, syllabusVersion: "CMVR-2024" },
+      { id: "course-demo-2", name: "15-day LMV", totalLessons: 15, plannedKmPerLesson: null, includesSimulator: true, includesClassroom: true, theoryHours: null, practicalHours: null, syllabusVersion: null },
     );
     students.push(
-      { id: "student-demo-1", userId: null, branchId: "branch-demo-1", name: "Demo Student A", phone: null, createdAt: now(), updatedAt: now() },
-      { id: "student-demo-2", userId: null, branchId: "branch-demo-1", name: "Demo Student B", phone: null, createdAt: now(), updatedAt: now() },
+      { id: "student-demo-1", userId: null, branchId: "branch-demo-1", name: "Demo Student A", phone: null, address: "Demo Address, Nehru Nagar, Belagavi", learnerLicenceNo: "KA5120240000001", learnerLicenceIssuedAt: "2026-11-01T00:00:00.000Z", learnerLicenceExpiry: "2027-05-01T00:00:00.000Z", drivingLicenceNo: null, createdAt: now(), updatedAt: now() },
+      { id: "student-demo-2", userId: null, branchId: "branch-demo-1", name: "Demo Student B", phone: null, address: null, learnerLicenceNo: null, learnerLicenceIssuedAt: null, learnerLicenceExpiry: null, drivingLicenceNo: null, createdAt: now(), updatedAt: now() },
     );
     vehicles.push(
-      { id: "vehicle-demo-1", branchId: "branch-demo-1", registrationNo: "DEMO-01", label: "Demo Car 01", transmission: "MANUAL", isActive: true },
-      { id: "vehicle-demo-2", branchId: "branch-demo-2", registrationNo: "DEMO-02", label: "Demo Car 02", transmission: "AUTOMATIC", isActive: true },
+      { id: "vehicle-demo-1", branchId: "branch-demo-1", registrationNo: "DEMO-01", label: "Demo Car 01", transmission: "MANUAL", vehicleClass: "LMV", dualControl: true, fitnessExpiry: null, isActive: true },
+      { id: "vehicle-demo-2", branchId: "branch-demo-2", registrationNo: "DEMO-02", label: "Demo Car 02", transmission: "AUTOMATIC", vehicleClass: null, dualControl: false, fitnessExpiry: null, isActive: true },
+    );
+    licenceStages.push(
+      { id: "licence-stage-demo-1", studentId: "student-demo-1", stage: "LL_ISSUED", occurredAt: "2026-11-01T00:00:00.000Z", notes: null, referenceNo: "KA5120240000001" },
     );
     enrolments.push({ id: "enrolment-demo-1", studentId: "student-demo-1", courseId: "course-demo-1", enrolledAt: now(), completedAt: null });
 
@@ -98,6 +107,9 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           email: demo.email,
           licenceNumber: null,
           licenceExpiry: null,
+          licenceIssuingAuthority: "RTO Belagavi",
+          licenceClass: "LMV",
+          experienceYears: 6,
         });
       }
     }
@@ -109,6 +121,9 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
       email: null,
       licenceNumber: null,
       licenceExpiry: null,
+      licenceIssuingAuthority: null,
+      licenceClass: null,
+      experienceYears: null,
     });
   }
 
@@ -284,6 +299,9 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           email: input.email,
           licenceNumber: input.licenceNumber ?? null,
           licenceExpiry: input.licenceExpiry ?? null,
+          licenceIssuingAuthority: input.licenceIssuingAuthority ?? null,
+          licenceClass: input.licenceClass ?? null,
+          experienceYears: input.experienceYears ?? null,
         };
         instructors.push(instructor);
         return instructor;
@@ -318,6 +336,11 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           branchId: input.branchId,
           name: input.name,
           phone: input.phone ?? null,
+          address: input.address ?? null,
+          learnerLicenceNo: input.learnerLicenceNo ?? null,
+          learnerLicenceIssuedAt: input.learnerLicenceIssuedAt ?? null,
+          learnerLicenceExpiry: input.learnerLicenceExpiry ?? null,
+          drivingLicenceNo: input.drivingLicenceNo ?? null,
           createdAt: now(),
           updatedAt: now(),
         };
@@ -351,6 +374,9 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           registrationNo: input.registrationNo,
           label: input.label,
           transmission: input.transmission ?? null,
+          vehicleClass: input.vehicleClass ?? null,
+          dualControl: input.dualControl ?? false,
+          fitnessExpiry: input.fitnessExpiry ?? null,
           isActive: true,
         };
         vehicles.push(vehicle);
@@ -442,6 +468,9 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           endsAt: input.endsAt,
           plannedKm: input.plannedKm ?? null,
           status: "SCHEDULED",
+          lessonKind: input.lessonKind ?? null,
+          attendanceStatus: null,
+          attendanceMarkedAt: null,
           checkInCode: String(randomInt(100000, 1000000)),
           checkInExpiresAt: new Date(Date.parse(input.endsAt) + 30 * 60_000).toISOString(),
           checkInAttempts: 0,
@@ -580,6 +609,25 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           if (Date.parse(gpsPoints[i]!.timestamp) < cutoff) gpsPoints.splice(i, 1);
         }
         return before - gpsPoints.length;
+      },
+    },
+    licenceStages: {
+      async listByStudent(studentId) {
+        return licenceStages
+          .filter((s) => s.studentId === studentId)
+          .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
+      },
+      async create(input) {
+        const stage: LicenceStageRecord = {
+          id: randomUUID(),
+          studentId: input.studentId,
+          stage: input.stage,
+          occurredAt: input.occurredAt,
+          notes: input.notes ?? null,
+          referenceNo: input.referenceNo ?? null,
+        };
+        licenceStages.push(stage);
+        return stage;
       },
     },
   };

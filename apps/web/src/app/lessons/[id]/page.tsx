@@ -142,6 +142,17 @@ export default function LessonDetailPage() {
               <dt className="text-slate-500">Instructor</dt>
               <dd className="mt-1 font-medium text-slate-950">{names.instructor}</dd>
             </div>
+            <div>
+              <dt className="text-slate-500">Lesson kind</dt>
+              <dd className="mt-1 font-medium text-slate-950">{lesson.lessonKind ?? "Not recorded"}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-500">Attendance</dt>
+              <dd className="mt-1 font-medium text-slate-950">
+                {lesson.attendanceStatus ?? "Not recorded"}
+                {lesson.attendanceMarkedAt ? ` · ${formatDateTime(lesson.attendanceMarkedAt)}` : ""}
+              </dd>
+            </div>
           </dl>
           {canWrite(user) && NEXT_STATUSES[lesson.status]!.length > 0 ? (
             <div className="mt-5 flex flex-wrap gap-2">
@@ -154,6 +165,26 @@ export default function LessonDetailPage() {
                   onClick={() => void run(() => api.updateLesson(lesson.id, { status }), `Lesson marked ${status.replaceAll("_", " ")}.`)}
                 >
                   Mark {status.replaceAll("_", " ")}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {canWrite(user) ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {(["PRESENT", "ABSENT", "LATE"] as const).map((attendance) => (
+                <button
+                  key={attendance}
+                  type="button"
+                  className={secondaryButtonClass}
+                  disabled={acting}
+                  onClick={() =>
+                    void run(
+                      () => api.updateLesson(lesson.id, { attendanceStatus: attendance }),
+                      `Attendance marked ${attendance}.`,
+                    )
+                  }
+                >
+                  Attendance: {attendance}
                 </button>
               ))}
             </div>

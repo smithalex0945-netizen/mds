@@ -117,6 +117,10 @@ export default function CoursesPage() {
           { key: "plannedKmPerLesson", label: "Planned km per lesson", type: "number", step: "any" },
           { key: "includesSimulator", label: "Includes simulator", type: "checkbox" },
           { key: "includesClassroom", label: "Includes classroom", type: "checkbox" },
+          // Stage 7 — prescribed syllabus hours (theory / practical) for Form 5 gating.
+          { key: "theoryHours", label: "Theory hours", type: "number", step: "any" },
+          { key: "practicalHours", label: "Practical hours", type: "number", step: "any" },
+          { key: "syllabusVersion", label: "Syllabus version" },
         ]}
         load={async () => {
           const result = await api.courses();
@@ -129,7 +133,11 @@ export default function CoursesPage() {
           primary: course.name,
           secondary: `${course.totalLessons} lessons${course.plannedKmPerLesson ? ` · ${course.plannedKmPerLesson} km/lesson` : ""}${
             course.includesSimulator ? " · Simulator" : ""
-          }${course.includesClassroom ? " · Classroom" : ""}`,
+          }${course.includesClassroom ? " · Classroom" : ""}${
+            course.theoryHours != null || course.practicalHours != null
+              ? ` · Syllabus ${course.theoryHours ?? "–"}h theory / ${course.practicalHours ?? "–"}h practical`
+              : " · Syllabus hours not recorded"
+          }`,
         })}
         initialValues={(course) => ({
           name: course?.name ?? "",
@@ -137,6 +145,9 @@ export default function CoursesPage() {
           plannedKmPerLesson: course?.plannedKmPerLesson?.toString() ?? "",
           includesSimulator: course ? String(course.includesSimulator) : "false",
           includesClassroom: course ? String(course.includesClassroom) : "false",
+          theoryHours: course?.theoryHours?.toString() ?? "",
+          practicalHours: course?.practicalHours?.toString() ?? "",
+          syllabusVersion: course?.syllabusVersion ?? "",
         })}
         toPayload={(values) => ({
           name: (values.name ?? "").trim(),
@@ -144,6 +155,9 @@ export default function CoursesPage() {
           plannedKmPerLesson: optionalNumber(values.plannedKmPerLesson),
           includesSimulator: values.includesSimulator === "true",
           includesClassroom: values.includesClassroom === "true",
+          theoryHours: optionalNumber(values.theoryHours),
+          practicalHours: optionalNumber(values.practicalHours),
+          syllabusVersion: (values.syllabusVersion ?? "").trim() || undefined,
         })}
       />
       <div className="mx-auto max-w-7xl">

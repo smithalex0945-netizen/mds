@@ -15,7 +15,7 @@
   "name": "@mds/shared",
   "private": true,
   "scripts": {
-    "test": "node --test test/gps.test.ts test/schemas.test.ts",
+    "test": "node --test test/gps.test.ts test/schemas.test.ts test/rto.test.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json && node -e \"require('fs').writeFileSync('dist/package.json', JSON.stringify({type:'commonjs'}))\""
   },

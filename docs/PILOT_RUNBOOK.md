@@ -130,6 +130,8 @@ npm run prisma:migrate:status --workspace=@mds/api
 
 Pilot seed creates only the first branch and owner account from `PILOT_*` variables. It is idempotent: if the branch or owner already exists, it reuses them and does not change the owner password.
 
+Stage 7 migration status: `apps/api/prisma/migrations/20261207_stage7_rto_data_foundation/migration.sql` is written but **not applied** to any live database. It is a delta only — this repo has no baseline migration yet, so Stage 11 must first create a baseline from the pre-Stage-7 schema before this delta can deploy. Do not run `prisma migrate deploy` for Stage 7 until that baseline exists.
+
 ```bash
 npm run db:seed
 ```
@@ -148,6 +150,7 @@ Base path: `/api`.
 - Health: `GET /health`, `GET /ready`
 - Auth: `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`
 - Core records: `GET|POST /branches`, `GET|PATCH /branches/:id`; same pattern for `/instructors`, `/students`, `/vehicles`, and `/courses`
+- RTO data (Stage 7): `GET /branches/:id/rto-profile` (Form 11 licence/premises completeness), `GET|POST /students/:id/licence-stages` (licence-stage history); lessons carry `lessonKind` and server-stamped `attendanceStatus`
 - Enrolments: `GET|POST /enrolments`
 - Lessons: `GET|POST /lessons`, `GET|PATCH /lessons/:id`
 - Lesson sessions: `POST /lesson-sessions/start`, `POST /lesson-sessions/gps-points`, `POST /lesson-sessions/end`, `POST /lesson-sessions/confirm`, `POST /lesson-sessions/dispute`

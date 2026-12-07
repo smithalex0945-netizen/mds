@@ -2,7 +2,7 @@
 
 import { api, type Instructor } from "@/lib/api";
 import { canAdmin, useAuth, useBranch } from "@/lib/auth";
-import { ResourcePage, optionalString } from "@/components/ResourcePage";
+import { ResourcePage, optionalNumber, optionalString } from "@/components/ResourcePage";
 
 export default function InstructorsPage() {
   const { user } = useAuth();
@@ -29,6 +29,21 @@ export default function InstructorsPage() {
         },
         { key: "licenceNumber", label: "Licence number" },
         { key: "licenceExpiry", label: "Licence expiry", type: "date" },
+        // Stage 7 — issuing RTO, licence class taught, experience (Forms 14/15).
+        { key: "licenceIssuingAuthority", label: "Licence issuing authority (RTO)" },
+        {
+          key: "licenceClass",
+          label: "Licence class taught",
+          type: "select",
+          options: [
+            { value: "LMV", label: "LMV" },
+            { value: "MCWG", label: "MCWG" },
+            { value: "MCWOG", label: "MCWOG" },
+            { value: "HMV", label: "HMV" },
+            { value: "OTHER", label: "Other" },
+          ],
+        },
+        { key: "experienceYears", label: "Experience (years)", type: "number" },
       ]}
       load={async () => (await api.instructors({ branchId: selectedBranchId || undefined })).data}
       create={(body) => api.createInstructor(body)}
@@ -37,7 +52,7 @@ export default function InstructorsPage() {
         primary: instructor.name,
         secondary: `${branchName(instructor.branchId)}${instructor.email ? ` · ${instructor.email}` : ""}${
           instructor.licenceNumber ? ` · Licence ${instructor.licenceNumber}` : ""
-        }`,
+        }${instructor.experienceYears != null ? ` · ${instructor.experienceYears} yrs exp` : ""}`,
       })}
       initialValues={(instructor) => ({
         name: instructor?.name ?? "",
@@ -46,6 +61,9 @@ export default function InstructorsPage() {
         branchId: instructor?.branchId ?? selectedBranchId,
         licenceNumber: instructor?.licenceNumber ?? "",
         licenceExpiry: instructor?.licenceExpiry ? instructor.licenceExpiry.slice(0, 10) : "",
+        licenceIssuingAuthority: instructor?.licenceIssuingAuthority ?? "",
+        licenceClass: instructor?.licenceClass ?? "",
+        experienceYears: instructor?.experienceYears?.toString() ?? "",
       })}
       toPayload={(values, editing) =>
         editing
@@ -54,6 +72,9 @@ export default function InstructorsPage() {
               branchId: values.branchId,
               licenceNumber: optionalString(values.licenceNumber),
               licenceExpiry: values.licenceExpiry ? new Date(values.licenceExpiry).toISOString() : undefined,
+              licenceIssuingAuthority: optionalString(values.licenceIssuingAuthority),
+              licenceClass: optionalString(values.licenceClass),
+              experienceYears: optionalNumber(values.experienceYears),
             }
           : {
               name: (values.name ?? "").trim(),
@@ -62,6 +83,9 @@ export default function InstructorsPage() {
               branchId: values.branchId,
               licenceNumber: optionalString(values.licenceNumber),
               licenceExpiry: values.licenceExpiry ? new Date(values.licenceExpiry).toISOString() : undefined,
+              licenceIssuingAuthority: optionalString(values.licenceIssuingAuthority),
+              licenceClass: optionalString(values.licenceClass),
+              experienceYears: optionalNumber(values.experienceYears),
             }
       }
     />

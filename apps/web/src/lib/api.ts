@@ -25,6 +25,14 @@ export interface Branch {
   address: string | null;
   latitude: number | null;
   longitude: number | null;
+  /** Stage 7 — Form 11 school licence + premises. Null = not recorded. */
+  schoolLicenceNo: string | null;
+  schoolLicenceIssuingAuthority: string | null;
+  schoolLicenceIssuedAt: string | null;
+  schoolLicenceExpiry: string | null;
+  premisesOwnership: "OWNED" | "LEASED" | null;
+  premisesAreaSqFt: number | null;
+  classroomCapacity: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -37,6 +45,10 @@ export interface Instructor {
   email: string | null;
   licenceNumber: string | null;
   licenceExpiry: string | null;
+  /** Stage 7 — issuing RTO, licence class taught, years of experience. */
+  licenceIssuingAuthority: string | null;
+  licenceClass: "LMV" | "MCWG" | "MCWOG" | "HMV" | "OTHER" | null;
+  experienceYears: number | null;
 }
 
 export interface Student {
@@ -45,6 +57,12 @@ export interface Student {
   branchId: string;
   name: string;
   phone: string | null;
+  /** Stage 7 — Form 14 register fields + learner licence details. */
+  address: string | null;
+  learnerLicenceNo: string | null;
+  learnerLicenceIssuedAt: string | null;
+  learnerLicenceExpiry: string | null;
+  drivingLicenceNo: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -55,6 +73,10 @@ export interface Vehicle {
   registrationNo: string;
   label: string;
   transmission: string | null;
+  /** Stage 7 — vehicle class, dual-control fitment, fitness expiry. */
+  vehicleClass: "LMV" | "MCWG" | "MCWOG" | "HMV" | "OTHER" | null;
+  dualControl: boolean;
+  fitnessExpiry: string | null;
   isActive: boolean;
 }
 
@@ -65,6 +87,25 @@ export interface Course {
   plannedKmPerLesson: number | null;
   includesSimulator: boolean;
   includesClassroom: boolean;
+  /** Stage 7 — prescribed syllabus hours (theory / practical). */
+  theoryHours: number | null;
+  practicalHours: number | null;
+  syllabusVersion: string | null;
+}
+
+export interface LicenceStage {
+  id: string;
+  studentId: string;
+  stage: string;
+  occurredAt: string;
+  notes: string | null;
+  referenceNo: string | null;
+}
+
+export interface BranchRtoProfile {
+  branch: Branch;
+  missingFields: string[];
+  complete: boolean;
 }
 
 export interface Enrolment {
@@ -86,6 +127,10 @@ export interface Lesson {
   endsAt: string;
   plannedKm: number | null;
   status: LessonStatus;
+  /** Stage 7 — lesson kind + attendance feed the Form 15 daily log. */
+  lessonKind: "THEORY" | "PRACTICAL" | "SIMULATOR" | null;
+  attendanceStatus: "PRESENT" | "ABSENT" | "LATE" | null;
+  attendanceMarkedAt: string | null;
   /** Staff-only; null for instructor-role reads. */
   checkInCode: string | null;
   checkInExpiresAt?: string;
@@ -282,6 +327,8 @@ export const api = {
   createBranch: (body: unknown) => apiFetch<{ data: Branch }>("/branches", { method: "POST", body: JSON.stringify(body) }),
   updateBranch: (id: string, body: unknown) =>
     apiFetch<{ data: Branch }>(`/branches/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  branchRtoProfile: (id: string) =>
+    apiFetch<{ data: BranchRtoProfile }>(`/branches/${id}/rto-profile`),
 
   instructors: (params: { branchId?: string; search?: string } = {}) =>
     apiFetch<PageResult<Instructor>>(listPath("/instructors", { pageSize: 100, ...params })),
@@ -295,6 +342,13 @@ export const api = {
   createStudent: (body: unknown) => apiFetch<{ data: Student }>("/students", { method: "POST", body: JSON.stringify(body) }),
   updateStudent: (id: string, body: unknown) =>
     apiFetch<{ data: Student }>(`/students/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  licenceStages: (studentId: string) =>
+    apiFetch<{ data: LicenceStage[] }>(`/students/${studentId}/licence-stages`),
+  createLicenceStage: (studentId: string, body: unknown) =>
+    apiFetch<{ data: LicenceStage }>(`/students/${studentId}/licence-stages`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 
   vehicles: (params: { branchId?: string; search?: string } = {}) =>
     apiFetch<PageResult<Vehicle>>(listPath("/vehicles", { pageSize: 100, ...params })),
