@@ -132,9 +132,9 @@ Endpoints:
 
 - `GET /api/health` (liveness), `GET /api/ready` (repository/database readiness)
 - `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/me`
-- `GET|POST /api/branches`, `GET|PATCH /api/branches/:id`
+- `GET|POST /api/branches`, `GET|PATCH /api/branches/:id`, `GET /api/branches/:id/rto-profile` (Stage 7: Form 11 licence/premises completeness — missing fields listed, never defaulted)
 - `GET|POST /api/instructors`, `GET|PATCH /api/instructors/:id`
-- `GET|POST /api/students`, `GET|PATCH /api/students/:id`
+- `GET|POST /api/students`, `GET|PATCH /api/students/:id`, `GET|POST /api/students/:id/licence-stages` (Stage 7: licence-stage history)
 - `GET|POST /api/vehicles`, `GET|PATCH /api/vehicles/:id`
 - `GET|POST /api/courses`, `GET|PATCH /api/courses/:id`
 - `GET|POST /api/enrolments`
@@ -150,6 +150,8 @@ Endpoints:
 **Stage 5** integrates the Expo instructor app against the Stage 2/3 APIs. Instructors sign in with tokens stored in the phone secure store (non-instructor roles are rejected), see today's and upcoming lessons enriched with student/vehicle/branch names, open a lesson detail, enter the student's check-in code and optional odometer start, grant foreground/background location permission with an in-app rationale, and start tracking only after the API creates the lesson session. GPS runs through the isolated `LocationService` foreground-service implementation with speed- and battery-aware sampling; points are queued in SQLite with persistent sequence numbers and duplicate fingerprints, uploaded in batches with retry/backoff, and restored after app restarts. The live lesson screen shows elapsed time, client distance estimate, GPS quality, battery/sampling state, pending uploads, and pause/resume/end controls. Ending a lesson captures skills, notes, and optional odometer end; GPS flushes before the end request, and offline end requests stay queued until sync succeeds. Set `EXPO_PUBLIC_API_URL` (see `apps/mobile/.env.example`) to the Fastify API base URL; use `http://10.0.2.2:4000/api` for the Android emulator or the computer's LAN IP for a physical phone. Real-device background GPS, OEM battery-kill behaviour, and battery drain still require pilot-phone testing with an Expo development build.
 
 **Stage 6** hardens the pilot path: production env validation (strong `JWT_SECRET`, required `DATABASE_URL` and `CORS_ORIGINS`, demo seed refused), allow-listed browser CORS, body limits, auth/GPS rate limiting, consistent API errors with request IDs, security headers, `GET /api/ready` readiness checks, a gated idempotent pilot seed (`npm run db:seed`) that creates only the first branch and owner from `PILOT_*` variables, migration scripts, and broader tests for env validation, health/readiness, CORS, rate limits, token rejection, lesson lifecycle guards, GPS trust exceptions, and shared schemas. See [docs/PILOT_RUNBOOK.md](docs/PILOT_RUNBOOK.md) for local setup, environment variables, migration/seed commands, the GPS odometer field-test protocol, security/privacy notes, and the deployment checklist.
+
+**Stage 7** lays the RTO data foundation for audit-ready Forms 14/15 and Form 5: school licence (Form 11) + premises fields on branches, vehicle class / dual-control / fitness expiry on vehicles, licence authority / class / experience on instructors, address + learner-licence details on students, theory/practical syllabus hours on courses, lesson kind + server-stamped attendance on lessons, and a licence-stage history (with reference numbers) per student. New endpoints are `GET /branches/:id/rto-profile` (branch + missing RTO fields) and `GET|POST /api/students/:id/licence-stages`; the dashboard exposes the new fields on the existing management pages. Rule throughout: a missing RTO field is stored and shown as missing (null), never defaulted — except `vehicles.dualControl`, which is `false` unless recorded as fitted. The migration `apps/api/prisma/migrations/20261207_stage7_rto_data_foundation/migration.sql` is written but **not applied** to any live database; live-DB verification (including the missing baseline migration) is Stage 11 work.
 
 ## Pilot gates
 

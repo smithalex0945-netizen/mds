@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import {
+  BRANCH_RTO_FIELDS,
   BranchCreateSchema,
   BranchUpdateSchema,
   CourseCreateSchema,
@@ -8,11 +9,13 @@ import {
   EnrolmentCreateSchema,
   InstructorCreateSchema,
   InstructorUpdateSchema,
+  LicenceStageCreateSchema,
   PaginationQuerySchema,
   StudentCreateSchema,
   StudentUpdateSchema,
   VehicleCreateSchema,
   VehicleUpdateSchema,
+  rtoCompleteness,
 } from "@mds/shared";
 import { hashPassword } from "../auth/passwords";
 import { canAccessBranch, forbidBranch, requireRoles, scopedBranchId } from "../plugins/auth";
@@ -61,6 +64,13 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
       address: payload.address ?? null,
       latitude: payload.latitude ?? null,
       longitude: payload.longitude ?? null,
+      schoolLicenceNo: payload.schoolLicenceNo ?? null,
+      schoolLicenceIssuingAuthority: payload.schoolLicenceIssuingAuthority ?? null,
+      schoolLicenceIssuedAt: payload.schoolLicenceIssuedAt ?? null,
+      schoolLicenceExpiry: payload.schoolLicenceExpiry ?? null,
+      premisesOwnership: payload.premisesOwnership ?? null,
+      premisesAreaSqFt: payload.premisesAreaSqFt ?? null,
+      classroomCapacity: payload.classroomCapacity ?? null,
     });
     await audit(repos, request, "BRANCH_CREATED", "Branch", branch.id);
     return reply.code(201).send({ data: branch });
@@ -81,6 +91,18 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     if (!branch) return notFound(reply, "Branch");
     await audit(repos, request, "BRANCH_UPDATED", "Branch", branch.id);
     return { data: branch };
+  });
+
+  // Stage 7 — RTO profile: the branch's Form 11 licence + premises fields
+  // plus the fields still missing. Missing is reported as missing (null in
+  // the branch record, listed here) — never filled with a default.
+  app.get("/branches/:id/rto-profile", { preHandler: requireRoles(...READ_ROLES) }, async (request, reply) => {
+    const { id } = IdParamsSchema.parse(request.params);
+    const branch = await repos.branches.getById(id);
+    if (!branch) return notFound(reply, "Branch");
+    if (!canAccessBranch(request.user!, branch.id)) return forbidBranch(reply);
+    const { missingFields, complete } = rtoCompleteness(branch, BRANCH_RTO_FIELDS);
+    return { data: { branch, missingFields, complete } };
   });
 
   // --- Instructors --------------------------------------------------------
@@ -105,6 +127,9 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
         branchId: payload.branchId,
         licenceNumber: payload.licenceNumber,
         licenceExpiry: payload.licenceExpiry,
+        licenceIssuingAuthority: payload.licenceIssuingAuthority,
+        licenceClass: payload.licenceClass,
+        experienceYears: payload.experienceYears,
       });
       await audit(repos, request, "INSTRUCTOR_CREATED", "Instructor", instructor.id);
       return reply.code(201).send({ data: instructor });
@@ -173,6 +198,31 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
     return { data: student };
   });
 
+  // Stage 7 — licence-stage history per student (Form 14 / Sarathi workflow).
+  // Records stage transitions only; it never invents a stage or a date.
+  app.get("/students/:id/licence-stages", { preHandler: requireRoles(...READ_ROLES) }, async (request, reply) => {
+    const { id } = IdParamsSchema.parse(request.params);
+    const student = await repos.students.getById(id);
+    if (!student) return notFound(reply, "Student");
+    if (!canAccessBranch(request.user!, student.branchId)) return forbidBranch(reply);
+    const stages = await repos.licenceStages.listByStudent(id);
+    return { data: stages };
+  });
+
+  app.post("/students/:id/licence-stages", { preHandler: requireRoles(...WRITE_ROLES) }, async (request, reply) => {
+    const { id } = IdParamsSchema.parse(request.params);
+    const payload = LicenceStageCreateSchema.parse(request.body);
+    const student = await repos.students.getById(id);
+    if (!student) return notFound(reply, "Student");
+    if (!canAccessBranch(request.user!, student.branchId)) return forbidBranch(reply);
+    const stage = await repos.licenceStages.create({ studentId: id, ...payload });
+    await audit(repos, request, "LICENCE_STAGE_RECORDED", "LicenceStage", stage.id, {
+      studentId: id,
+      stage: payload.stage,
+    });
+    return reply.code(201).send({ data: stage });
+  });
+
   // --- Vehicles -----------------------------------------------------------
   app.get("/vehicles", { preHandler: requireRoles(...READ_ROLES) }, async (request, reply) => {
     const query = ListQuerySchema.parse(request.query);
@@ -237,6 +287,9 @@ export function registerCoreRoutes(app: FastifyInstance, repos: Repositories): v
       plannedKmPerLesson: payload.plannedKmPerLesson ?? null,
       includesSimulator: payload.includesSimulator,
       includesClassroom: payload.includesClassroom,
+      theoryHours: payload.theoryHours ?? null,
+      practicalHours: payload.practicalHours ?? null,
+      syllabusVersion: payload.syllabusVersion ?? null,
     });
     await audit(repos, request, "COURSE_CREATED", "Course", course.id);
     return reply.code(201).send({ data: course });

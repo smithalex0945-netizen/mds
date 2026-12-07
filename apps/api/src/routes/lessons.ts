@@ -215,7 +215,15 @@ export function registerLessonRoutes(app: FastifyInstance, repos: Repositories):
       if (!(await checkConflicts(repos, reply, { ...merged, excludeLessonId: id }))) return;
     }
 
-    const lesson = await repos.lessons.update(id, payload);
+    // Stage 7: attendanceMarkedAt is stamped server-side when attendance is
+    // recorded or cleared, never taken from the client.
+    const updateInput = {
+      ...payload,
+      ...(payload.attendanceStatus !== undefined
+        ? { attendanceMarkedAt: payload.attendanceStatus ? new Date().toISOString() : null }
+        : {}),
+    };
+    const lesson = await repos.lessons.update(id, updateInput);
     await audit(repos, request, "LESSON_UPDATED", "Lesson", id, { status: payload.status ?? existing.status });
     return { data: lesson ? lessonView(lesson, request.user!.role) : lesson };
   });

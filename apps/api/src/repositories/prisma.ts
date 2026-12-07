@@ -9,6 +9,7 @@ import {
   type InstructorRecord,
   type LessonRecord,
   type LessonSessionRecord,
+  type LicenceStageRecord,
   type Page,
   type RefreshTokenRecord,
   type Repositories,
@@ -45,6 +46,7 @@ interface PrismaLike {
   studentCourse: Delegate<Record<string, unknown>>;
   lesson: Delegate<Record<string, unknown>>;
   lessonSession: Delegate<Record<string, unknown>>;
+  licenceStage: Delegate<Record<string, unknown>>;
   gpsPoint: Delegate<Record<string, unknown>>;
   lessonSkill: Delegate<Record<string, unknown>>;
   sessionException: Delegate<Record<string, unknown>>;
@@ -81,6 +83,13 @@ function toBranch(row: Record<string, unknown>): BranchRecord {
     address: strOrNull(row.address),
     latitude: numOrNull(row.latitude),
     longitude: numOrNull(row.longitude),
+    schoolLicenceNo: strOrNull(row.schoolLicenceNo),
+    schoolLicenceIssuingAuthority: strOrNull(row.schoolLicenceIssuingAuthority),
+    schoolLicenceIssuedAt: isoOrNull(row.schoolLicenceIssuedAt),
+    schoolLicenceExpiry: isoOrNull(row.schoolLicenceExpiry),
+    premisesOwnership: (row.premisesOwnership as BranchRecord["premisesOwnership"]) ?? null,
+    premisesAreaSqFt: numOrNull(row.premisesAreaSqFt),
+    classroomCapacity: row.classroomCapacity == null ? null : Number(row.classroomCapacity),
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
   };
@@ -96,6 +105,9 @@ function toInstructor(row: Record<string, unknown>): InstructorRecord {
     email: strOrNull(user.email),
     licenceNumber: strOrNull(row.licenceNumber),
     licenceExpiry: isoOrNull(row.licenceExpiry),
+    licenceIssuingAuthority: strOrNull(row.licenceIssuingAuthority),
+    licenceClass: (row.licenceClass as InstructorRecord["licenceClass"]) ?? null,
+    experienceYears: row.experienceYears == null ? null : Number(row.experienceYears),
   };
 }
 
@@ -106,6 +118,11 @@ function toStudent(row: Record<string, unknown>): StudentRecord {
     branchId: String(row.branchId),
     name: String(row.name),
     phone: strOrNull(row.phone),
+    address: strOrNull(row.address),
+    learnerLicenceNo: strOrNull(row.learnerLicenceNo),
+    learnerLicenceIssuedAt: isoOrNull(row.learnerLicenceIssuedAt),
+    learnerLicenceExpiry: isoOrNull(row.learnerLicenceExpiry),
+    drivingLicenceNo: strOrNull(row.drivingLicenceNo),
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
   };
@@ -118,6 +135,9 @@ function toVehicle(row: Record<string, unknown>): VehicleRecord {
     registrationNo: String(row.registrationNo),
     label: String(row.label),
     transmission: strOrNull(row.transmission),
+    vehicleClass: (row.vehicleClass as VehicleRecord["vehicleClass"]) ?? null,
+    dualControl: Boolean(row.dualControl),
+    fitnessExpiry: isoOrNull(row.fitnessExpiry),
     isActive: Boolean(row.isActive),
   };
 }
@@ -130,6 +150,9 @@ function toCourse(row: Record<string, unknown>): CourseRecord {
     plannedKmPerLesson: numOrNull(row.plannedKmPerLesson),
     includesSimulator: Boolean(row.includesSimulator),
     includesClassroom: Boolean(row.includesClassroom),
+    theoryHours: numOrNull(row.theoryHours),
+    practicalHours: numOrNull(row.practicalHours),
+    syllabusVersion: strOrNull(row.syllabusVersion),
   };
 }
 
@@ -180,6 +203,9 @@ function toLesson(row: Record<string, unknown>): LessonRecord {
     endsAt: iso(row.endsAt),
     plannedKm: numOrNull(row.plannedKm),
     status: row.status === "ACTIVE" ? "IN_PROGRESS" : (row.status as LessonRecord["status"]),
+    lessonKind: (row.lessonKind as LessonRecord["lessonKind"]) ?? null,
+    attendanceStatus: (row.attendanceStatus as LessonRecord["attendanceStatus"]) ?? null,
+    attendanceMarkedAt: isoOrNull(row.attendanceMarkedAt),
     checkInCode: String(row.checkInCode ?? ""),
     checkInExpiresAt: iso(row.checkInExpiresAt ?? row.endsAt),
     checkInAttempts: Number(row.checkInAttempts ?? 0),
@@ -223,6 +249,17 @@ function toLessonSession(row: Record<string, unknown>): LessonSessionRecord {
     lastPointAt: isoOrNull(row.lastPointAt),
     createdAt: iso(row.createdAt ?? row.startedAt),
     updatedAt: iso(row.updatedAt ?? row.startedAt),
+  };
+}
+
+function toLicenceStage(row: Record<string, unknown>): LicenceStageRecord {
+  return {
+    id: String(row.id),
+    studentId: String(row.studentId),
+    stage: row.stage as LicenceStageRecord["stage"],
+    occurredAt: iso(row.occurredAt),
+    notes: strOrNull(row.notes),
+    referenceNo: strOrNull(row.referenceNo),
   };
 }
 
@@ -404,12 +441,37 @@ export async function createPrismaRepositories(): Promise<Repositories> {
         return row ? toBranch(row) : null;
       },
       async create(input) {
-        return toBranch(await prisma.branch.create({ data: input }));
+        // Stage 7 date fields arrive as ISO strings; Prisma accepts them,
+        // but convert explicitly like the other date fields in this file.
+        const { schoolLicenceIssuedAt, schoolLicenceExpiry, ...rest } = input;
+        return toBranch(
+          await prisma.branch.create({
+            data: {
+              ...rest,
+              ...(schoolLicenceIssuedAt ? { schoolLicenceIssuedAt: new Date(schoolLicenceIssuedAt) } : {}),
+              ...(schoolLicenceExpiry ? { schoolLicenceExpiry: new Date(schoolLicenceExpiry) } : {}),
+            },
+          }),
+        );
       },
       async update(id, input) {
         const existing = await prisma.branch.findUnique({ where: { id } });
         if (!existing) return null;
-        return toBranch(await prisma.branch.update({ where: { id }, data: input }));
+        const { schoolLicenceIssuedAt, schoolLicenceExpiry, ...rest } = input;
+        return toBranch(
+          await prisma.branch.update({
+            where: { id },
+            data: {
+              ...rest,
+              ...(schoolLicenceIssuedAt !== undefined
+                ? { schoolLicenceIssuedAt: schoolLicenceIssuedAt ? new Date(schoolLicenceIssuedAt) : null }
+                : {}),
+              ...(schoolLicenceExpiry !== undefined
+                ? { schoolLicenceExpiry: schoolLicenceExpiry ? new Date(schoolLicenceExpiry) : null }
+                : {}),
+            },
+          }),
+        );
       },
     },
     instructors: {
@@ -444,6 +506,9 @@ export async function createPrismaRepositories(): Promise<Repositories> {
               branchId: input.branchId,
               licenceNumber: input.licenceNumber ?? null,
               licenceExpiry: input.licenceExpiry ? new Date(input.licenceExpiry) : null,
+              licenceIssuingAuthority: input.licenceIssuingAuthority ?? null,
+              licenceClass: input.licenceClass ?? null,
+              experienceYears: input.experienceYears ?? null,
             },
             include: { user: true },
           });
@@ -470,6 +535,11 @@ export async function createPrismaRepositories(): Promise<Repositories> {
             ...(input.licenceExpiry !== undefined
               ? { licenceExpiry: input.licenceExpiry ? new Date(input.licenceExpiry) : null }
               : {}),
+            ...(input.licenceIssuingAuthority !== undefined
+              ? { licenceIssuingAuthority: input.licenceIssuingAuthority }
+              : {}),
+            ...(input.licenceClass !== undefined ? { licenceClass: input.licenceClass } : {}),
+            ...(input.experienceYears !== undefined ? { experienceYears: input.experienceYears } : {}),
           },
           include: { user: true },
         });
@@ -489,13 +559,38 @@ export async function createPrismaRepositories(): Promise<Repositories> {
       },
       async create(input) {
         return toStudent(
-          await prisma.student.create({ data: { name: input.name, branchId: input.branchId, phone: input.phone ?? null } }),
+          await prisma.student.create({
+            data: {
+              name: input.name,
+              branchId: input.branchId,
+              phone: input.phone ?? null,
+              address: input.address ?? null,
+              learnerLicenceNo: input.learnerLicenceNo ?? null,
+              learnerLicenceIssuedAt: input.learnerLicenceIssuedAt ? new Date(input.learnerLicenceIssuedAt) : null,
+              learnerLicenceExpiry: input.learnerLicenceExpiry ? new Date(input.learnerLicenceExpiry) : null,
+              drivingLicenceNo: input.drivingLicenceNo ?? null,
+            },
+          }),
         );
       },
       async update(id, input) {
         const existing = await prisma.student.findUnique({ where: { id } });
         if (!existing) return null;
-        return toStudent(await prisma.student.update({ where: { id }, data: input }));
+        const { learnerLicenceIssuedAt, learnerLicenceExpiry, ...rest } = input;
+        return toStudent(
+          await prisma.student.update({
+            where: { id },
+            data: {
+              ...rest,
+              ...(learnerLicenceIssuedAt !== undefined
+                ? { learnerLicenceIssuedAt: learnerLicenceIssuedAt ? new Date(learnerLicenceIssuedAt) : null }
+                : {}),
+              ...(learnerLicenceExpiry !== undefined
+                ? { learnerLicenceExpiry: learnerLicenceExpiry ? new Date(learnerLicenceExpiry) : null }
+                : {}),
+            },
+          }),
+        );
       },
     },
     vehicles: {
@@ -518,7 +613,15 @@ export async function createPrismaRepositories(): Promise<Repositories> {
         try {
           return toVehicle(
             await prisma.vehicle.create({
-              data: { branchId: input.branchId, registrationNo: input.registrationNo, label: input.label, transmission: input.transmission ?? null },
+              data: {
+                branchId: input.branchId,
+                registrationNo: input.registrationNo,
+                label: input.label,
+                transmission: input.transmission ?? null,
+                vehicleClass: input.vehicleClass ?? null,
+                dualControl: input.dualControl ?? false,
+                fitnessExpiry: input.fitnessExpiry ? new Date(input.fitnessExpiry) : null,
+              },
             }),
           );
         } catch (error) {
@@ -529,8 +632,19 @@ export async function createPrismaRepositories(): Promise<Repositories> {
       async update(id, input) {
         const existing = await prisma.vehicle.findUnique({ where: { id } });
         if (!existing) return null;
+        const { fitnessExpiry, ...rest } = input;
         try {
-          return toVehicle(await prisma.vehicle.update({ where: { id }, data: input }));
+          return toVehicle(
+            await prisma.vehicle.update({
+              where: { id },
+              data: {
+                ...rest,
+                ...(fitnessExpiry !== undefined
+                  ? { fitnessExpiry: fitnessExpiry ? new Date(fitnessExpiry) : null }
+                  : {}),
+              },
+            }),
+          );
         } catch (error) {
           if (isUniqueViolation(error)) throw new ConflictError("Registration number already exists");
           throw error;
@@ -598,6 +712,7 @@ export async function createPrismaRepositories(): Promise<Repositories> {
               startsAt: new Date(input.startsAt),
               endsAt: new Date(input.endsAt),
               plannedKm: input.plannedKm ?? null,
+              lessonKind: input.lessonKind ?? null,
               checkInCode: String(randomInt(100000, 1000000)),
               checkInExpiresAt: new Date(Date.parse(input.endsAt) + 30 * 60_000),
               checkInAttempts: 0,
@@ -623,6 +738,9 @@ export async function createPrismaRepositories(): Promise<Repositories> {
                   : {}),
               ...(input.checkInLockedUntil !== undefined
                 ? { checkInLockedUntil: input.checkInLockedUntil ? new Date(input.checkInLockedUntil) : null }
+                : {}),
+              ...(input.attendanceMarkedAt !== undefined
+                ? { attendanceMarkedAt: input.attendanceMarkedAt ? new Date(input.attendanceMarkedAt) : null }
                 : {}),
               ...(input.status ? { status: input.status === "IN_PROGRESS" ? "ACTIVE" : input.status } : {}),
             },
@@ -666,6 +784,28 @@ export async function createPrismaRepositories(): Promise<Repositories> {
           },
         });
         return rows.map(toLesson);
+      },
+    },
+    licenceStages: {
+      async listByStudent(studentId) {
+        const rows = await prisma.licenceStage.findMany({
+          where: { studentId },
+          orderBy: { occurredAt: "asc" },
+        });
+        return rows.map(toLicenceStage);
+      },
+      async create(input) {
+        return toLicenceStage(
+          await prisma.licenceStage.create({
+            data: {
+              studentId: input.studentId,
+              stage: input.stage,
+              occurredAt: new Date(input.occurredAt),
+              notes: input.notes ?? null,
+              referenceNo: input.referenceNo ?? null,
+            },
+          }),
+        );
       },
     },
     lessonSessions: {

@@ -58,6 +58,31 @@ enum DocumentType {
   OTHER
 }
 
+enum PremisesOwnership {
+  OWNED
+  LEASED
+}
+
+enum VehicleClass {
+  LMV
+  MCWG
+  MCWOG
+  HMV
+  OTHER
+}
+
+enum LessonKind {
+  THEORY
+  PRACTICAL
+  SIMULATOR
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+}
+
 model Branch {
   id          String       @id @default(cuid())
   name        String
@@ -65,6 +90,16 @@ model Branch {
   address     String?
   latitude    Float?
   longitude   Float?
+  // Stage 7 — RTO data foundation (Form 11 school licence + premises).
+  // All nullable: a branch without a recorded licence shows as missing,
+  // never as a defaulted value. Verified against live Postgres in Stage 11.
+  schoolLicenceNo              String?
+  schoolLicenceIssuingAuthority String?
+  schoolLicenceIssuedAt        DateTime?
+  schoolLicenceExpiry          DateTime?
+  premisesOwnership            PremisesOwnership?
+  premisesAreaSqFt             Float?
+  classroomCapacity            Int?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   users       User[]
@@ -122,6 +157,11 @@ model Instructor {
   branch          Branch          @relation(fields: [branchId], references: [id])
   licenceNumber   String?
   licenceExpiry   DateTime?
+  // Stage 7 — RTO data foundation: issuing RTO, licence class taught,
+  // and years of experience feed Forms 14/15. All nullable (missing, not defaulted).
+  licenceIssuingAuthority String?
+  licenceClass            VehicleClass?
+  experienceYears         Int?
   lessons         Lesson[]
   lessonSessions  LessonSession[]
   vehicleDocuments VehicleDocument[]
@@ -138,6 +178,14 @@ model Student {
   branch         Branch          @relation(fields: [branchId], references: [id])
   name           String
   phone          String?
+  // Stage 7 — RTO data foundation: Form 14 register fields + learner
+  // licence details. Stage history lives in LicenceStage; the licence
+  // numbers here are the current values, null when not yet recorded.
+  address              String?
+  learnerLicenceNo     String?
+  learnerLicenceIssuedAt DateTime?
+  learnerLicenceExpiry DateTime?
+  drivingLicenceNo     String?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   courses        StudentCourse[]
@@ -157,12 +205,20 @@ model Vehicle {
   registrationNo   String          @unique
   label            String
   transmission     String?
+  // Stage 7 — RTO data foundation: vehicle class, dual-control fitment,
+  // and fitness-certificate expiry feed Forms 14/15. fitnessExpiry is the
+  // current certificate expiry; the FITNESS VehicleDocument remains the
+  // document record. Null means not recorded, not "valid".
+  vehicleClass     VehicleClass?
+  dualControl      Boolean         @default(false)
+  fitnessExpiry    DateTime?
   isActive         Boolean         @default(true)
   lessons          Lesson[]
   lessonSessions   LessonSession[]
   vehicleDocuments VehicleDocument[]
 
   @@index([branchId])
+  @@index([fitnessExpiry])
   @@map("vehicles")
 }
 
@@ -173,6 +229,12 @@ model Course {
   plannedKmPerLesson Float?
   includesSimulator Boolean       @default(false)
   includesClassroom Boolean       @default(false)
+  // Stage 7 — RTO data foundation: prescribed syllabus hours split into
+  // theory and practical (Form 5 gating in Stage 9 reads these). Null
+  // means the syllabus hours have not been recorded for this course.
+  theoryHours     Float?
+  practicalHours  Float?
+  syllabusVersion String?
   studentCourses  StudentCourse[]
 
   @@map("courses")
@@ -208,6 +270,14 @@ model Lesson {
   startsAt        DateTime
   endsAt          DateTime
   plannedKm       Float?
+  // Stage 7 — RTO data foundation: lesson kind (theory / practical /
+  // simulator) and attendance feed the Form 15 daily log. Both are null
+  // when not recorded; attendanceMarkedAt is set server-side when
+  // attendanceStatus is written. Lesson.status NO_SHOW remains the
+  // absence signal for scheduled lessons with no attendance record.
+  lessonKind        LessonKind?
+  attendanceStatus  AttendanceStatus?
+  attendanceMarkedAt DateTime?
   checkInCode     String?
   checkInExpiresAt DateTime?
   checkInAttempts Int             @default(0)
@@ -313,6 +383,10 @@ model LicenceStage {
   stage      LicenceStageType
   occurredAt DateTime
   notes      String?
+  // Stage 7 — RTO data foundation: reference number for the stage event
+  // (e.g. learner-licence number on LL_ISSUED, application number on
+  // LL_APPLIED). Null when no reference was recorded.
+  referenceNo String?
 
   @@index([studentId, occurredAt])
   @@map("licence_stages")
