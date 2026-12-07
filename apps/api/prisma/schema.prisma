@@ -89,6 +89,47 @@ enum Form5Status {
   REVOKED
 }
 
+// Stage 10 — Sarathi workflow: consent-based application numbers,
+// document checklist, fee receipts. No Sarathi credentials are ever
+// stored; the application number is only a reference for deep links.
+enum SarathiApplicationKind {
+  LL
+  DL
+}
+
+enum SarathiApplicationStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum SarathiDocumentType {
+  PROOF_OF_AGE
+  PROOF_OF_ADDRESS
+  PHOTOGRAPH
+  FORM_2
+  FORM_5
+  MEDICAL_CERTIFICATE_FORM_1A
+  LL_COPY
+  FEE_RECEIPT
+  OTHER
+}
+
+enum SarathiDocumentStatus {
+  PENDING
+  SUBMITTED
+  VERIFIED
+  REJECTED
+}
+
+enum FeePurpose {
+  LL_FEE
+  DL_FEE
+  TEST_FEE
+  OTHER
+}
+
 model Branch {
   id          String       @id @default(cuid())
   name        String
@@ -430,6 +471,79 @@ model Form5Certificate {
   @@index([branchId, status])
   @@index([enrolmentId, status])
   @@map("form5_certificates")
+}
+
+// Stage 10 — Sarathi application number, stored only with the student's
+// explicit consent (consentGivenAt + consentGivenByUserId). The number is
+// a reference for deep links to the public Sarathi portal; no Sarathi
+// password or credential is ever stored in this table.
+model SarathiApplication {
+  id                  String                   @id @default(cuid())
+  studentId           String
+  student             Student                  @relation(fields: [studentId], references: [id])
+  branchId            String
+  kind                SarathiApplicationKind
+  // Globally unique in Sarathi; unique here so one number is never
+  // recorded against two students.
+  applicationNo       String                   @unique
+  consentGivenAt      DateTime
+  consentGivenByUserId String
+  status              SarathiApplicationStatus @default(DRAFT)
+  notes               String?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  @@index([studentId])
+  @@index([branchId, kind])
+  @@map("sarathi_applications")
+}
+
+// Stage 10 — document checklist item for one student. One row per
+// (student, type): re-recording the same document type updates the row
+// instead of duplicating it, so the checklist stays a checklist.
+model SarathiDocument {
+  id                 String                @id @default(cuid())
+  studentId          String
+  student            Student               @relation(fields: [studentId], references: [id])
+  branchId           String
+  type               SarathiDocumentType
+  status             SarathiDocumentStatus @default(PENDING)
+  // Optional reference to a file stored elsewhere (e.g. object storage
+  // key). The file bytes are never stored in the database.
+  fileRef            String?
+  notes              String?
+  verifiedByUserId   String?
+  verifiedAt         DateTime?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  @@unique([studentId, type])
+  @@index([studentId])
+  @@index([branchId, type])
+  @@map("sarathi_documents")
+}
+
+// Stage 10 — fee-receipt metadata (Sarathi/RTO payment receipt). Only
+// the receipt number, amount, date and purpose are stored; no payment
+// credentials or card details.
+model FeeReceipt {
+  id                 String     @id @default(cuid())
+  studentId          String
+  student            Student    @relation(fields: [studentId], references: [id])
+  branchId           String
+  receiptNo          String     @unique
+  amountPaise        Int
+  paidAt             DateTime
+  paymentFor         FeePurpose
+  paymentMethod      String?
+  reference          String?
+  recordedByUserId   String
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  @@index([studentId])
+  @@index([branchId, paymentFor])
+  @@map("fee_receipts")
 }
 
 model VehicleDocument {

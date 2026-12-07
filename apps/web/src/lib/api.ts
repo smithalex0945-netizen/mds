@@ -222,6 +222,27 @@ export interface Form5Certificate {
   revokeReason: string | null;
 }
 
+/** Stage 10 — Sarathi workflow + RTO export pack. */
+export interface SarathiReminder {
+  key: string;
+  studentId: string;
+  studentName: string;
+  type: string;
+  title: string;
+  detail: string;
+  dueDate: string | null;
+  status: "UPCOMING" | "DUE" | "OVERDUE";
+}
+
+export interface SarathiWorkflow {
+  student: { id: string; name: string; branchId: string };
+  links: Record<string, string>;
+  applications: Array<{ id: string; kind: string; applicationNo: string; status: string }>;
+  checklist: Array<{ type: string; label: string; required: boolean; status: string }>;
+  feeReceipts: Array<{ id: string; receiptNo: string; amountPaise: number; paymentFor: string }>;
+  reminders: SarathiReminder[];
+}
+
 export interface Lesson {
   id: string;
   branchId: string;
@@ -454,6 +475,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
+  /** Stage 10 — Sarathi reminders for a branch + workflow for one student. */
+  branchReminders: (branchId: string) =>
+    apiFetch<{ data: SarathiReminder[] }>(`/branches/${branchId}/reminders`),
+  sarathiWorkflow: (studentId: string) =>
+    apiFetch<{ data: SarathiWorkflow }>(`/students/${studentId}/sarathi`),
+  /** Stage 10 — export-pack download URL (JSON/HTML print-to-PDF/CSV). */
+  exportPackUrl: (branchId: string, format: "json" | "html" | "csv") =>
+    `${API_BASE_URL}/branches/${branchId}/rto-export-pack?format=${format}`,
 
   instructors: (params: { branchId?: string; search?: string } = {}) =>
     apiFetch<PageResult<Instructor>>(listPath("/instructors", { pageSize: 100, ...params })),

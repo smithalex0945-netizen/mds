@@ -109,6 +109,71 @@ export interface AuditLogRecord {
   createdAt: string;
 }
 
+/** Stage 10 — Sarathi application number, stored only with explicit consent. */
+export type SarathiApplicationKind = "LL" | "DL";
+export type SarathiApplicationStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
+
+export interface SarathiApplicationRecord {
+  id: string;
+  studentId: string;
+  branchId: string;
+  kind: SarathiApplicationKind;
+  applicationNo: string;
+  /** Server-stamped when consent was given; consent is mandatory to store the number. */
+  consentGivenAt: string;
+  consentGivenByUserId: string;
+  status: SarathiApplicationStatus;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Stage 10 — document checklist item (one row per student + document type). */
+export type SarathiDocumentType =
+  | "PROOF_OF_AGE"
+  | "PROOF_OF_ADDRESS"
+  | "PHOTOGRAPH"
+  | "FORM_2"
+  | "FORM_5"
+  | "MEDICAL_CERTIFICATE_FORM_1A"
+  | "LL_COPY"
+  | "FEE_RECEIPT"
+  | "OTHER";
+export type SarathiDocumentStatus = "PENDING" | "SUBMITTED" | "VERIFIED" | "REJECTED";
+
+export interface SarathiDocumentRecord {
+  id: string;
+  studentId: string;
+  branchId: string;
+  type: SarathiDocumentType;
+  status: SarathiDocumentStatus;
+  /** Optional reference to a file stored elsewhere; file bytes are never in the DB. */
+  fileRef: string | null;
+  notes: string | null;
+  verifiedByUserId: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Stage 10 — fee-receipt metadata only; no payment credentials. */
+export type FeePurpose = "LL_FEE" | "DL_FEE" | "TEST_FEE" | "OTHER";
+
+export interface FeeReceiptRecord {
+  id: string;
+  studentId: string;
+  branchId: string;
+  receiptNo: string;
+  amountPaise: number;
+  paidAt: string;
+  paymentFor: FeePurpose;
+  paymentMethod: string | null;
+  reference: string | null;
+  recordedByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface BranchRecord {
   id: string;
   name: string;
@@ -317,6 +382,62 @@ export interface Form5Repository {
   }): Promise<Form5CertificateRecord>;
   issue(id: string, input: { certificateNo: string; issuedByUserId: string; evidence: Form5EvidenceSnapshot }): Promise<Form5CertificateRecord | null>;
   revoke(id: string, input: { revokedByUserId: string; reason: string }): Promise<Form5CertificateRecord | null>;
+}
+
+/** Stage 10 — Sarathi applications (consent-based application numbers). */
+export interface SarathiApplicationRepository {
+  listByStudent(studentId: string): Promise<SarathiApplicationRecord[]>;
+  listByBranch(branchId: string): Promise<SarathiApplicationRecord[]>;
+  getById(id: string): Promise<SarathiApplicationRecord | null>;
+  getByApplicationNo(applicationNo: string): Promise<SarathiApplicationRecord | null>;
+  create(input: {
+    studentId: string;
+    branchId: string;
+    kind: SarathiApplicationKind;
+    applicationNo: string;
+    consentGivenByUserId: string;
+    status?: SarathiApplicationStatus;
+    notes?: string | null;
+  }): Promise<SarathiApplicationRecord>;
+  updateStatus(id: string, status: SarathiApplicationStatus): Promise<SarathiApplicationRecord | null>;
+}
+
+/** Stage 10 — Sarathi document checklist (upsert per student + type). */
+export interface SarathiDocumentRepository {
+  listByStudent(studentId: string): Promise<SarathiDocumentRecord[]>;
+  listByBranch(branchId: string): Promise<SarathiDocumentRecord[]>;
+  getById(id: string): Promise<SarathiDocumentRecord | null>;
+  upsert(input: {
+    studentId: string;
+    branchId: string;
+    type: SarathiDocumentType;
+    status: SarathiDocumentStatus;
+    fileRef?: string | null;
+    notes?: string | null;
+  }): Promise<SarathiDocumentRecord>;
+  /** Marks a document VERIFIED (or another status) with verifier + timestamp. */
+  updateStatus(
+    id: string,
+    input: { status: SarathiDocumentStatus; verifiedByUserId?: string | null },
+  ): Promise<SarathiDocumentRecord | null>;
+}
+
+/** Stage 10 — fee receipts (metadata only). */
+export interface FeeReceiptRepository {
+  listByStudent(studentId: string): Promise<FeeReceiptRecord[]>;
+  listByBranch(branchId: string): Promise<FeeReceiptRecord[]>;
+  getByReceiptNo(receiptNo: string): Promise<FeeReceiptRecord | null>;
+  create(input: {
+    studentId: string;
+    branchId: string;
+    receiptNo: string;
+    amountPaise: number;
+    paidAt: string;
+    paymentFor: FeePurpose;
+    paymentMethod?: string | null;
+    reference?: string | null;
+    recordedByUserId: string;
+  }): Promise<FeeReceiptRecord>;
 }
 
 export interface AuditLogRepository {
@@ -544,6 +665,9 @@ export interface Repositories {
   lessonSessions: LessonSessionRepository;
   licenceStages: LicenceStageRepository;
   form5Certificates: Form5Repository;
+  sarathiApplications: SarathiApplicationRepository;
+  sarathiDocuments: SarathiDocumentRepository;
+  feeReceipts: FeeReceiptRepository;
   auditLogs: AuditLogRepository;
   /** "prisma" in production wiring, "memory" for local dev/tests. */
   kind: "prisma" | "memory";
