@@ -395,6 +395,17 @@ test("RTO export pack: JSON/HTML/CSV contain Forms 14/15/5, GPS evidence and aud
   });
   assert.equal(studentPack.statusCode, 200, studentPack.body);
   assert.ok(studentPack.json().data.form14.entries.every((e: { studentId: string }) => e.studentId === "student-demo-1"));
+  // Audit trail in a per-student pack: only entries about that student (or
+  // one of their Form 5 certificates). The branch-level FORM_14_GENERATED
+  // entry generated above must not leak in.
+  const studentAudit = studentPack.json().data.auditLog as Array<{ entityId: string | null; metadata: Record<string, unknown> | null }>;
+  assert.ok(Array.isArray(studentAudit), studentPack.body);
+  assert.ok(!studentAudit.some((l) => l.entityId === "branch-demo-1"), studentPack.body);
+  assert.ok(studentAudit.every((l) => {
+    if (l.entityId === "student-demo-1") return true;
+    const metaStudent = l.metadata?.studentId;
+    return metaStudent === "student-demo-1";
+  }), studentPack.body);
 
   // Scoping: branch manager of branch-demo-1 cannot read branch-demo-2's pack; unauthenticated is rejected.
   const cross = await app.inject({

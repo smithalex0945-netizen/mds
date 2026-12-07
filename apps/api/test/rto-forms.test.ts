@@ -208,8 +208,8 @@ test("Form 15: daily log matches lesson/GPS records; scheduled lessons are not c
       instructorId: "instructor-demo-1",
       studentId: "student-demo-1",
       vehicleId: "vehicle-demo-1",
-      startsAt: new Date(tomorrow.setHours(4, 30, 0, 0)).toISOString(),
-      endsAt: new Date(tomorrow.setHours(5, 30, 0, 0)).toISOString(),
+      startsAt: new Date(tomorrow.setUTCHours(4, 30, 0, 0)).toISOString(),
+      endsAt: new Date(tomorrow.setUTCHours(5, 30, 0, 0)).toISOString(),
       lessonKind: "PRACTICAL",
     },
   });

@@ -345,6 +345,15 @@ export function registerSarathiRoutes(app: FastifyInstance, repos: Repositories)
       pack.sarathi.documents = pack.sarathi.documents.filter((d) => keepIds.has(d.studentId));
       pack.sarathi.feeReceipts = pack.sarathi.feeReceipts.filter((r) => keepIds.has(r.studentId));
       pack.reminders = pack.reminders.filter((r) => keepIds.has(r.studentId));
+      // Audit trail: keep only entries about a kept student or one of their
+      // Form 5 certificates. Branch-level entries (and other students'
+      // entries) must not leak into a per-student or instructor-scoped pack.
+      const keptCertIds = new Set(pack.form5Certificates.map((c) => c.id));
+      pack.auditLog = pack.auditLog.filter((l) => {
+        if (l.entityId && (keepIds.has(l.entityId) || keptCertIds.has(l.entityId))) return true;
+        const metaStudent = (l.metadata as Record<string, unknown> | null)?.studentId;
+        return typeof metaStudent === "string" && keepIds.has(metaStudent);
+      });
     }
     await audit(repos, request, "RTO_EXPORT_PACK_GENERATED", "Branch", branch.id, {
       format: query.format,
