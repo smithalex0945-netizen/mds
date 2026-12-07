@@ -20,7 +20,7 @@
     "prisma:validate": "prisma validate",
     "start": "node dist/main.js",
     "start:dev": "tsx watch src/main.ts",
-    "test": "tsx --test test/auth.test.ts test/core.test.ts test/lessons.test.ts test/hardening.test.ts test/security.test.ts test/rto.test.ts test/rto-forms.test.ts",
+    "test": "tsx --test test/auth.test.ts test/core.test.ts test/lessons.test.ts test/hardening.test.ts test/security.test.ts test/rto.test.ts test/rto-forms.test.ts test/form5.test.ts",
     "typecheck": "tsc --noEmit",
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",

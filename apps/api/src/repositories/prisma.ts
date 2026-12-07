@@ -5,6 +5,8 @@ import {
   type BranchRecord,
   type CourseRecord,
   type EnrolmentRecord,
+  type Form5CertificateRecord,
+  type Form5EvidenceSnapshot,
   type GpsPointRecord,
   type InstructorRecord,
   type LessonRecord,
@@ -47,6 +49,7 @@ interface PrismaLike {
   lesson: Delegate<Record<string, unknown>>;
   lessonSession: Delegate<Record<string, unknown>>;
   licenceStage: Delegate<Record<string, unknown>>;
+  form5Certificate: Delegate<Record<string, unknown>>;
   gpsPoint: Delegate<Record<string, unknown>>;
   lessonSkill: Delegate<Record<string, unknown>>;
   sessionException: Delegate<Record<string, unknown>>;
@@ -249,6 +252,29 @@ function toLessonSession(row: Record<string, unknown>): LessonSessionRecord {
     lastPointAt: isoOrNull(row.lastPointAt),
     createdAt: iso(row.createdAt ?? row.startedAt),
     updatedAt: iso(row.updatedAt ?? row.startedAt),
+  };
+}
+
+function toForm5(row: Record<string, unknown>): Form5CertificateRecord {
+  return {
+    id: String(row.id),
+    studentId: String(row.studentId),
+    enrolmentId: String(row.enrolmentId),
+    courseId: String(row.courseId),
+    branchId: String(row.branchId),
+    status: row.status as Form5CertificateRecord["status"],
+    certificateNo: strOrNull(row.certificateNo),
+    signedOffByInstructorId: String(row.signedOffByInstructorId),
+    signedOffAt: iso(row.signedOffAt),
+    signOffNotes: strOrNull(row.signOffNotes),
+    evidence: row.evidence as Form5EvidenceSnapshot,
+    issuedAt: isoOrNull(row.issuedAt),
+    issuedByUserId: strOrNull(row.issuedByUserId),
+    revokedAt: isoOrNull(row.revokedAt),
+    revokedByUserId: strOrNull(row.revokedByUserId),
+    revokeReason: strOrNull(row.revokeReason),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
   };
 }
 
@@ -803,6 +829,81 @@ export async function createPrismaRepositories(): Promise<Repositories> {
               occurredAt: new Date(input.occurredAt),
               notes: input.notes ?? null,
               referenceNo: input.referenceNo ?? null,
+            },
+          }),
+        );
+      },
+    },
+    form5Certificates: {
+      async listByStudent(studentId) {
+        const rows = await prisma.form5Certificate.findMany({
+          where: { studentId },
+          orderBy: { createdAt: "desc" },
+        });
+        return rows.map(toForm5);
+      },
+      async listByBranch(branchId, status) {
+        const rows = await prisma.form5Certificate.findMany({
+          where: { branchId, ...(status ? { status } : {}) },
+          orderBy: { createdAt: "desc" },
+        });
+        return rows.map(toForm5);
+      },
+      async getById(id) {
+        const row = await prisma.form5Certificate.findUnique({ where: { id } });
+        return row ? toForm5(row) : null;
+      },
+      async getLatestByEnrolment(enrolmentId, status) {
+        const rows = await prisma.form5Certificate.findMany({
+          where: { enrolmentId, status },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+        });
+        return rows[0] ? toForm5(rows[0]) : null;
+      },
+      async createSignOff(input) {
+        return toForm5(
+          await prisma.form5Certificate.create({
+            data: {
+              studentId: input.studentId,
+              enrolmentId: input.enrolmentId,
+              courseId: input.courseId,
+              branchId: input.branchId,
+              signedOffByInstructorId: input.signedOffByInstructorId,
+              signOffNotes: input.signOffNotes ?? null,
+              evidence: input.evidence,
+            },
+          }),
+        );
+      },
+      async issue(id, input) {
+        try {
+          return toForm5(
+            await prisma.form5Certificate.update({
+              where: { id },
+              data: {
+                status: "ISSUED",
+                certificateNo: input.certificateNo,
+                issuedAt: new Date(),
+                issuedByUserId: input.issuedByUserId,
+                evidence: input.evidence,
+              },
+            }),
+          );
+        } catch (error) {
+          if (isUniqueViolation(error)) throw new ConflictError("Certificate number already issued");
+          throw error;
+        }
+      },
+      async revoke(id, input) {
+        return toForm5(
+          await prisma.form5Certificate.update({
+            where: { id },
+            data: {
+              status: "REVOKED",
+              revokedAt: new Date(),
+              revokedByUserId: input.revokedByUserId,
+              revokeReason: input.reason,
             },
           }),
         );

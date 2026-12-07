@@ -11,6 +11,7 @@ import { registerCoreRoutes } from "./routes/core";
 import { registerHealthRoutes } from "./routes/health";
 import { registerLessonRoutes } from "./routes/lessons";
 import { registerLessonSessionRoutes } from "./routes/lesson-sessions";
+import { registerForm5Routes } from "./routes/form5";
 import { registerRtoFormRoutes } from "./routes/rto-forms";
 import { runGpsRetentionOnce } from "./services/retention";
 
@@ -132,6 +133,7 @@ export async function buildApp(env: Env = loadEnv(), repos?: Repositories): Prom
       registerLessonRoutes(api, repositories);
       registerLessonSessionRoutes(api, repositories, env);
       registerRtoFormRoutes(api, repositories);
+      registerForm5Routes(api, repositories);
     },
     { prefix: "/api" },
   );

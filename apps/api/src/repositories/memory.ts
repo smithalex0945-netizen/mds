@@ -6,6 +6,7 @@ import {
   type BranchRecord,
   type CourseRecord,
   type EnrolmentRecord,
+  type Form5CertificateRecord,
   type GpsPointRecord,
   type InstructorRecord,
   type LessonRecord,
@@ -48,6 +49,7 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
   const lessons: LessonRecord[] = [];
   const lessonSessions: LessonSessionRecord[] = [];
   const licenceStages: LicenceStageRecord[] = [];
+  const form5Certificates: Form5CertificateRecord[] = [];
   const gpsPoints: GpsPointRecord[] = [];
   const auditLogs: AuditLogRecord[] = [];
 
@@ -628,6 +630,72 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         };
         licenceStages.push(stage);
         return stage;
+      },
+    },
+    form5Certificates: {
+      async listByStudent(studentId) {
+        return form5Certificates
+          .filter((c) => c.studentId === studentId)
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      },
+      async listByBranch(branchId, status) {
+        return form5Certificates
+          .filter((c) => c.branchId === branchId && (!status || c.status === status))
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      },
+      async getById(id) {
+        return form5Certificates.find((c) => c.id === id) ?? null;
+      },
+      async getLatestByEnrolment(enrolmentId, status) {
+        const matches = form5Certificates
+          .filter((c) => c.enrolmentId === enrolmentId && c.status === status)
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        return matches[0] ?? null;
+      },
+      async createSignOff(input) {
+        const cert: Form5CertificateRecord = {
+          id: randomUUID(),
+          studentId: input.studentId,
+          enrolmentId: input.enrolmentId,
+          courseId: input.courseId,
+          branchId: input.branchId,
+          status: "SIGNED_OFF",
+          certificateNo: null,
+          signedOffByInstructorId: input.signedOffByInstructorId,
+          signedOffAt: now(),
+          signOffNotes: input.signOffNotes ?? null,
+          evidence: input.evidence,
+          issuedAt: null,
+          issuedByUserId: null,
+          revokedAt: null,
+          revokedByUserId: null,
+          revokeReason: null,
+          createdAt: now(),
+          updatedAt: now(),
+        };
+        form5Certificates.push(cert);
+        return cert;
+      },
+      async issue(id, input) {
+        const cert = form5Certificates.find((c) => c.id === id);
+        if (!cert) return null;
+        cert.status = "ISSUED";
+        cert.certificateNo = input.certificateNo;
+        cert.issuedAt = now();
+        cert.issuedByUserId = input.issuedByUserId;
+        cert.evidence = input.evidence;
+        cert.updatedAt = now();
+        return cert;
+      },
+      async revoke(id, input) {
+        const cert = form5Certificates.find((c) => c.id === id);
+        if (!cert) return null;
+        cert.status = "REVOKED";
+        cert.revokedAt = now();
+        cert.revokedByUserId = input.revokedByUserId;
+        cert.revokeReason = input.reason;
+        cert.updatedAt = now();
+        return cert;
       },
     },
   };

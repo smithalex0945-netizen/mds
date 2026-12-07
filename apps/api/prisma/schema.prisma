@@ -83,6 +83,12 @@ enum AttendanceStatus {
   LATE
 }
 
+enum Form5Status {
+  SIGNED_OFF
+  ISSUED
+  REVOKED
+}
+
 model Branch {
   id          String       @id @default(cuid())
   name        String
@@ -390,6 +396,40 @@ model LicenceStage {
 
   @@index([studentId, occurredAt])
   @@map("licence_stages")
+}
+
+model Form5Certificate {
+  id        String     @id @default(cuid())
+  studentId String
+  student   Student    @relation(fields: [studentId], references: [id])
+  // Scalar enrolment/course/branch ids: the certificate is evidence about
+  // one enrolment, and the snapshot below freezes the readiness evidence
+  // at sign-off / issuance so later lessons cannot rewrite history.
+  enrolmentId String
+  courseId    String
+  branchId    String
+  status      Form5Status @default(SIGNED_OFF)
+  // Assigned at issuance only; unique so a certificate number is never
+  // issued twice. Null while merely signed off.
+  certificateNo          String?   @unique
+  signedOffByInstructorId String
+  signedOffAt            DateTime
+  signOffNotes           String?
+  // Frozen readiness evidence (hours, attendance, trust, skills, missing
+  // fields, score) at sign-off; replaced with fresh evidence at issuance.
+  evidence               Json
+  issuedAt               DateTime?
+  issuedByUserId         String?
+  revokedAt              DateTime?
+  revokedByUserId        String?
+  revokeReason           String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([studentId])
+  @@index([branchId, status])
+  @@index([enrolmentId, status])
+  @@map("form5_certificates")
 }
 
 model VehicleDocument {

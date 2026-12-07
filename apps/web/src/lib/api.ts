@@ -175,6 +175,53 @@ export interface Enrolment {
   completedAt: string | null;
 }
 
+/** Stage 9 — Form 5 test readiness + certificate (CMVR Rule 27). */
+export interface Form5Readiness {
+  studentId: string;
+  studentName: string;
+  branchId: string;
+  enrolmentId: string | null;
+  courseName: string | null;
+  prescribedTheoryHours: number | null;
+  prescribedPracticalHours: number | null;
+  completedTheoryHours: number;
+  completedPracticalHours: number;
+  attendancePct: number | null;
+  totalGpsKm: number;
+  avgTrustScore: number | null;
+  confirmedSessions: number;
+  disputedSessions: number;
+  unconfirmedSessions: number;
+  totalSessions: number;
+  distinctSkills: string[];
+  missingFields: string[];
+  syllabusComplete: boolean;
+  readinessScore: number;
+  blockers: string[];
+  warnings: string[];
+  readyToSignOff: boolean;
+  readyToIssue: boolean;
+  signOff: Form5Certificate | null;
+  issuedCertificate: Form5Certificate | null;
+}
+
+export interface Form5Certificate {
+  id: string;
+  studentId: string;
+  enrolmentId: string;
+  courseId: string;
+  branchId: string;
+  status: "SIGNED_OFF" | "ISSUED" | "REVOKED";
+  certificateNo: string | null;
+  signedOffByInstructorId: string;
+  signedOffAt: string;
+  signOffNotes: string | null;
+  issuedAt: string | null;
+  issuedByUserId: string | null;
+  revokedAt: string | null;
+  revokeReason: string | null;
+}
+
 export interface Lesson {
   id: string;
   branchId: string;
@@ -392,6 +439,21 @@ export const api = {
     apiFetch<{ data: Form14Document }>(`/branches/${branchId}/form-14`),
   form15: (branchId: string, params: { date?: string; from?: string; to?: string } = {}) =>
     apiFetch<{ data: Form15Document }>(listPath(`/branches/${branchId}/form-15`, params)),
+  branchReadiness: (branchId: string) =>
+    apiFetch<{ data: Form5Readiness[] }>(`/branches/${branchId}/readiness`),
+  studentReadiness: (studentId: string) => apiFetch<{ data: Form5Readiness }>(`/students/${studentId}/readiness`),
+  signOffForm5: (studentId: string, body: { notes?: string }) =>
+    apiFetch<{ data: Form5Certificate }>(`/students/${studentId}/form-5/sign-off`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  issueForm5: (studentId: string) =>
+    apiFetch<{ data: Form5Certificate }>(`/students/${studentId}/form-5/issue`, { method: "POST", body: "{}" }),
+  revokeForm5: (studentId: string, reason: string) =>
+    apiFetch<{ data: Form5Certificate }>(`/students/${studentId}/form-5/revoke`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
 
   instructors: (params: { branchId?: string; search?: string } = {}) =>
     apiFetch<PageResult<Instructor>>(listPath("/instructors", { pageSize: 100, ...params })),
