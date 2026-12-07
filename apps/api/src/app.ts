@@ -14,7 +14,9 @@ import { registerLessonSessionRoutes } from "./routes/lesson-sessions";
 import { registerForm5Routes } from "./routes/form5";
 import { registerRtoFormRoutes } from "./routes/rto-forms";
 import { registerSarathiRoutes } from "./routes/sarathi";
-import { runGpsRetentionOnce } from "./services/retention";
+import { registerAuditRoutes } from "./routes/audit";
+import { registerPrivacyRoutes } from "./routes/privacy";
+import { runGpsRetentionOnce, runPrivacyRetentionOnce } from "./services/retention";
 
 const ERROR_CODES: Record<number, string> = {
   400: "BAD_REQUEST",
@@ -78,6 +80,7 @@ export async function buildApp(env: Env = loadEnv(), repos?: Repositories): Prom
   if (env.GPS_RETENTION_JOB_ENABLED) {
     const timer = setInterval(() => {
       void runGpsRetentionOnce(repositories, env, app.log).catch(() => undefined);
+      void runPrivacyRetentionOnce(repositories, env, app.log).catch(() => undefined);
     }, env.GPS_RETENTION_JOB_INTERVAL_MS);
     timer.unref?.();
     app.addHook("onClose", async () => {
@@ -136,6 +139,8 @@ export async function buildApp(env: Env = loadEnv(), repos?: Repositories): Prom
       registerRtoFormRoutes(api, repositories);
       registerForm5Routes(api, repositories);
       registerSarathiRoutes(api, repositories);
+      registerPrivacyRoutes(api, env, repositories);
+      registerAuditRoutes(api, env, repositories);
     },
     { prefix: "/api" },
   );

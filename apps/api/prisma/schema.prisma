@@ -169,12 +169,22 @@ model User {
   role         UserRole
   isActive     Boolean     @default(true)
   tokenVersion Int         @default(1)
+  // Stage 11 — OWNER MFA (TOTP). mfaSecretEncrypted holds the TOTP secret
+  // encrypted with AES-256-GCM (key from MFA_ENCRYPTION_KEY; dev fallback
+  // derived from the JWT secret). The plaintext secret is never stored.
+  // mfaBackupCodeHashes is a JSON array of scrypt hashes of the one-time
+  // backup codes issued at enrolment.
+  mfaSecretEncrypted  String?
+  mfaEnabled          Boolean   @default(false)
+  mfaEnrolledAt       DateTime?
+  mfaBackupCodeHashes Json?
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
   instructor   Instructor?
   student      Student?
   auditLogs    AuditLog[]
   refreshTokens RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
 
   @@index([branchId, role])
   @@map("users")
@@ -194,6 +204,56 @@ model RefreshToken {
   @@index([userId])
   @@index([familyId])
   @@map("refresh_tokens")
+}
+
+// Stage 11 — password-reset tokens. Only the SHA-256 hash of the token is
+// stored; the token itself is single-use, expires in 60 minutes (default),
+// and is delivered out-of-band (email/SMS). In non-production the API
+// returns the token in the request response so the pilot can complete the
+// flow without an email provider; production never returns it.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+// Stage 11 — DPDP consent records. One row per (subject, purpose) grant or
+// revocation event; the latest row for a subject+purpose is the current
+// state. Purposes mirror what the app actually stores: GPS tracking during
+// lessons, Sarathi application numbers, RTO filing (Forms 14/15/5), and
+// optional marketing contact.
+enum ConsentSubjectType {
+  STUDENT
+  USER
+}
+
+enum ConsentPurpose {
+  LESSON_GPS_TRACKING
+  SARATHI_APPLICATION
+  RTO_FILING
+  MARKETING
+}
+
+model ConsentRecord {
+  id              String             @id @default(cuid())
+  subjectType     ConsentSubjectType
+  subjectId       String
+  purpose         ConsentPurpose
+  granted         Boolean
+  givenAt         DateTime           @default(now())
+  givenByUserId   String
+  revokedAt       DateTime?
+  source          String?
+
+  @@index([subjectType, subjectId, purpose, givenAt])
+  @@map("consent_records")
 }
 
 model Instructor {
@@ -240,6 +300,13 @@ model Student {
   lessonSessions LessonSession[]
   payments       Payment[]
   licenceStages  LicenceStage[]
+  // Stage 11 — opposite relation fields for the Stage 9/10 models.
+  // The schema shipped without these, so `prisma validate` failed (P1012)
+  // and no migration could be generated or applied until now.
+  form5Certificates   Form5Certificate[]
+  sarathiApplications SarathiApplication[]
+  sarathiDocuments    SarathiDocument[]
+  feeReceipts         FeeReceipt[]
 
   @@index([branchId])
   @@map("students")
@@ -583,6 +650,14 @@ model AuditLog {
   entityType String
   entityId   String?
   metadata   Json?
+  // Stage 11 — hash chain for tamper-evident audit export. entryHash is
+  // SHA-256 over (prevHash | createdAt | userId | action | entityType |
+  // entityId | canonical metadata JSON); prevHash is the previous row's
+  // entryHash (GENESIS for the first row). Nullable only so rows written
+  // before Stage 11 can be backfilled by prisma/backfill-audit-chain.ts;
+  // every row written by the Stage 11 API sets both fields.
+  prevHash   String?
+  entryHash  String?
   createdAt  DateTime @default(now())
 
   @@index([entityType, entityId])

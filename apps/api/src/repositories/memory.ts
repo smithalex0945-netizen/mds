@@ -1,9 +1,11 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { hashPassword } from "../auth/passwords";
+import { AUDIT_CHAIN_GENESIS, computeAuditEntryHash } from "../services/audit-chain";
 import {
   ConflictError,
   type AuditLogRecord,
   type BranchRecord,
+  type ConsentRecord,
   type CourseRecord,
   type EnrolmentRecord,
   type FeeReceiptRecord,
@@ -15,6 +17,8 @@ import {
   type LicenceStageRecord,
   type ListQuery,
   type Page,
+  type PasswordResetTokenRecord,
+  type PaymentRecord,
   type RefreshTokenRecord,
   type Repositories,
   type SarathiApplicationRecord,
@@ -57,7 +61,11 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
   const sarathiDocuments: SarathiDocumentRecord[] = [];
   const feeReceipts: FeeReceiptRecord[] = [];
   const gpsPoints: GpsPointRecord[] = [];
+  const payments: PaymentRecord[] = [];
   const auditLogs: AuditLogRecord[] = [];
+  let auditChainQueue: Promise<unknown> = Promise.resolve();
+  const passwordResetTokens: PasswordResetTokenRecord[] = [];
+  const consents: ConsentRecord[] = [];
 
   if (options.seedDemo) {
     branches.push(
@@ -102,6 +110,10 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         role: demo.role,
         isActive: true,
         tokenVersion: 1,
+        mfaSecretEncrypted: null,
+        mfaEnabled: false,
+        mfaEnrolledAt: null,
+        mfaBackupCodeHashes: null,
         createdAt: now(),
         updatedAt: now(),
       };
@@ -159,6 +171,10 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           role: input.role,
           isActive: true,
           tokenVersion: 1,
+          mfaSecretEncrypted: null,
+          mfaEnabled: false,
+          mfaEnrolledAt: null,
+          mfaBackupCodeHashes: null,
           createdAt: now(),
           updatedAt: now(),
         };
@@ -172,6 +188,86 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         user.tokenVersion += 1;
         user.updatedAt = now();
         return user;
+      },
+      async updateMfa(id, input) {
+        const user = users.find((u) => u.id === id);
+        if (!user) return null;
+        Object.assign(user, input, { updatedAt: now() });
+        return user;
+      },
+      async anonymise(id) {
+        const user = users.find((u) => u.id === id);
+        if (!user) return null;
+        user.name = "Erased user";
+        user.email = null;
+        user.phone = null;
+        user.passwordHash = null;
+        user.isActive = false;
+        user.tokenVersion += 1;
+        user.mfaSecretEncrypted = null;
+        user.mfaEnabled = false;
+        user.mfaEnrolledAt = null;
+        user.mfaBackupCodeHashes = null;
+        user.updatedAt = now();
+        return user;
+      },
+    },
+    passwordResetTokens: {
+      async create(input) {
+        const record: PasswordResetTokenRecord = {
+          id: randomUUID(),
+          userId: input.userId,
+          tokenHash: input.tokenHash,
+          expiresAt: input.expiresAt.toISOString(),
+          usedAt: null,
+          createdAt: now(),
+        };
+        passwordResetTokens.push(record);
+        return record;
+      },
+      async findByHash(tokenHash) {
+        return passwordResetTokens.find((t) => t.tokenHash === tokenHash) ?? null;
+      },
+      async markUsed(id) {
+        const record = passwordResetTokens.find((t) => t.id === id);
+        if (!record) return null;
+        record.usedAt = now();
+        return record;
+      },
+      async deleteExpired() {
+        const cutoff = Date.now();
+        const before = passwordResetTokens.length;
+        for (let i = passwordResetTokens.length - 1; i >= 0; i -= 1) {
+          const t = passwordResetTokens[i]!;
+          if (t.usedAt !== null || Date.parse(t.expiresAt) <= cutoff) passwordResetTokens.splice(i, 1);
+        }
+        return before - passwordResetTokens.length;
+      },
+    },
+    consents: {
+      async record(input) {
+        const record: ConsentRecord = {
+          id: randomUUID(),
+          subjectType: input.subjectType,
+          subjectId: input.subjectId,
+          purpose: input.purpose,
+          granted: input.granted,
+          givenAt: now(),
+          givenByUserId: input.givenByUserId,
+          revokedAt: input.granted ? null : now(),
+          source: input.source ?? null,
+        };
+        consents.push(record);
+        return record;
+      },
+      async latest(subjectType, subjectId, purpose) {
+        const matches = consents.filter(
+          (c) => c.subjectType === subjectType && c.subjectId === subjectId && c.purpose === purpose,
+        );
+        return matches[matches.length - 1] ?? null;
+      },
+      async listBySubject(subjectType, subjectId) {
+        return consents.filter((c) => c.subjectType === subjectType && c.subjectId === subjectId);
       },
     },
     refreshTokens: {
@@ -230,22 +326,52 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         return record;
       },
     },
+    payments: {
+      async listByStudent(studentId) {
+        return payments
+          .filter((r) => r.studentId === studentId)
+          .sort((a, b) => Date.parse(b.paidAt) - Date.parse(a.paidAt));
+      },
+    },
     auditLogs: {
+      // Serialised: each create reads the previous entry hash, so a
+      // promise-chain queue keeps the chain linear within one process.
+      // (Multi-instance deployments need a DB lock; see runbook.)
       async create(input) {
-        const record: AuditLogRecord = {
-          id: randomUUID(),
-          userId: input.userId,
-          action: input.action,
-          entityType: input.entityType,
-          entityId: input.entityId ?? null,
-          metadata: input.metadata ?? null,
-          createdAt: now(),
-        };
-        auditLogs.push(record);
-        return record;
+        const created = auditChainQueue.then((): AuditLogRecord => {
+          const prevHash = auditLogs.length > 0 ? auditLogs[auditLogs.length - 1]!.entryHash! : AUDIT_CHAIN_GENESIS;
+          const createdAt = now();
+          const entryHash = computeAuditEntryHash({
+            prevHash,
+            createdAt,
+            userId: input.userId,
+            action: input.action,
+            entityType: input.entityType,
+            entityId: input.entityId ?? null,
+            metadata: input.metadata ?? null,
+          });
+          const record: AuditLogRecord = {
+            id: randomUUID(),
+            userId: input.userId,
+            action: input.action,
+            entityType: input.entityType,
+            entityId: input.entityId ?? null,
+            metadata: input.metadata ?? null,
+            prevHash,
+            entryHash,
+            createdAt,
+          };
+          auditLogs.push(record);
+          return record;
+        });
+        auditChainQueue = created;
+        return created;
       },
       async list(limit = 100) {
         return auditLogs.slice(-limit);
+      },
+      async listAll() {
+        return [...auditLogs];
       },
     },
     branches: {
@@ -295,6 +421,10 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
           role: "INSTRUCTOR",
           isActive: true,
           tokenVersion: 1,
+          mfaSecretEncrypted: null,
+          mfaEnabled: false,
+          mfaEnrolledAt: null,
+          mfaBackupCodeHashes: null,
           createdAt: now(),
           updatedAt: now(),
         };
@@ -618,6 +748,14 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         }
         return before - gpsPoints.length;
       },
+      async deleteGpsPointsByStudent(studentId) {
+        const sessionIds = new Set(lessonSessions.filter((x) => x.studentId === studentId).map((x) => x.id));
+        const before = gpsPoints.length;
+        for (let i = gpsPoints.length - 1; i >= 0; i -= 1) {
+          if (sessionIds.has(gpsPoints[i]!.sessionId)) gpsPoints.splice(i, 1);
+        }
+        return before - gpsPoints.length;
+      },
     },
     licenceStages: {
       async listByStudent(studentId) {
@@ -636,6 +774,16 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         };
         licenceStages.push(stage);
         return stage;
+      },
+      async clearReferenceNos(studentId) {
+        let cleared = 0;
+        for (const stage of licenceStages) {
+          if (stage.studentId === studentId && stage.referenceNo !== null) {
+            stage.referenceNo = null;
+            cleared += 1;
+          }
+        }
+        return cleared;
       },
     },
     form5Certificates: {
@@ -748,6 +896,13 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         app.updatedAt = now();
         return app;
       },
+      async deleteByStudent(studentId) {
+        const before = sarathiApplications.length;
+        for (let i = sarathiApplications.length - 1; i >= 0; i -= 1) {
+          if (sarathiApplications[i]!.studentId === studentId) sarathiApplications.splice(i, 1);
+        }
+        return before - sarathiApplications.length;
+      },
     },
     sarathiDocuments: {
       async listByStudent(studentId) {
@@ -808,6 +963,13 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         doc.updatedAt = now();
         return doc;
       },
+      async deleteByStudent(studentId) {
+        const before = sarathiDocuments.length;
+        for (let i = sarathiDocuments.length - 1; i >= 0; i -= 1) {
+          if (sarathiDocuments[i]!.studentId === studentId) sarathiDocuments.splice(i, 1);
+        }
+        return before - sarathiDocuments.length;
+      },
     },
     feeReceipts: {
       async listByStudent(studentId) {
@@ -843,6 +1005,13 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         };
         feeReceipts.push(receipt);
         return receipt;
+      },
+      async deleteByStudent(studentId) {
+        const before = feeReceipts.length;
+        for (let i = feeReceipts.length - 1; i >= 0; i -= 1) {
+          if (feeReceipts[i]!.studentId === studentId) feeReceipts.splice(i, 1);
+        }
+        return before - feeReceipts.length;
       },
     },
   };

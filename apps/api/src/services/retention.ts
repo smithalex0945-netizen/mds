@@ -34,3 +34,32 @@ export async function runGpsRetentionOnce(
     throw error;
   }
 }
+
+/**
+ * Stage 11 — privacy retention: purges expired/used password-reset tokens
+ * so reset links cannot accumulate in the database. Runs on the same
+ * single-instance interval as the GPS retention job.
+ */
+export async function runPrivacyRetentionOnce(
+  repos: Repositories,
+  env: Env,
+  log: RetentionLogger,
+): Promise<number> {
+  try {
+    const deleted = await repos.passwordResetTokens.deleteExpired();
+    if (deleted > 0) {
+      await repos.auditLogs.create({
+        userId: null,
+        action: "PASSWORD_RESET_TOKENS_PURGED",
+        entityType: "PasswordResetToken",
+        entityId: null,
+        metadata: { deleted },
+      });
+      log.info({ deleted }, "password-reset token purge completed");
+    }
+    return deleted;
+  } catch (error) {
+    log.error({ err: error }, "password-reset token purge failed");
+    throw error;
+  }
+}

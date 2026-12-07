@@ -83,6 +83,9 @@ Used by Docker Compose and as a local reference for the database URL.
 | `AUTH_RATE_LIMIT_PER_MINUTE` | Login/refresh attempts per IP+email bucket |
 | `GPS_RATE_LIMIT_PER_MINUTE` | GPS batch uploads per user/session bucket |
 | `SEED_DEMO_USERS` | Dev/test only; refused in production |
+| `MFA_ENCRYPTION_KEY` | Base64 32-byte AES key for TOTP secrets. Required in production; dev fallback derives it from `JWT_SECRET` |
+| `MFA_CHALLENGE_TTL_SECONDS` | MFA challenge lifetime, default 300s |
+| `PASSWORD_RESET_TOKEN_TTL_MINUTES` | Password-reset token lifetime, default 60 |
 | `PILOT_BRANCH_NAME` | Pilot seed branch name |
 | `PILOT_BRANCH_CITY` | Pilot seed branch city |
 | `PILOT_OWNER_NAME` | Pilot seed owner display name |
@@ -130,7 +133,7 @@ npm run prisma:migrate:status --workspace=@mds/api
 
 Pilot seed creates only the first branch and owner account from `PILOT_*` variables. It is idempotent: if the branch or owner already exists, it reuses them and does not change the owner password.
 
-Stage 7 migration status: `apps/api/prisma/migrations/20261207_stage7_rto_data_foundation/migration.sql` is written but **not applied** to any live database. It is a delta only — this repo has no baseline migration yet, so Stage 11 must first create a baseline from the pre-Stage-7 schema before this delta can deploy. Do not run `prisma migrate deploy` for Stage 7 until that baseline exists.
+Stage 11 migration status: the baseline migration `apps/api/prisma/migrations/20261204_baseline/migration.sql` (generated from the pre-Stage-7 schema at commit `bc88ecc`) plus the Stage 7/9/10 deltas and the Stage 11 hardening migration were all applied and verified against a local Postgres 16 + PostGIS 3.4 database in Stage 11 (`prisma migrate deploy`, then `prisma migrate status` = up to date; pilot seed + live-API smoke test — login, MFA enrol/verify, password reset, audit verify — all exercised against the real database; see the Stage 11 reaudit file). On a fresh database, `prisma migrate deploy` applies, in order: baseline → Stage 7 → Stage 9 → Stage 10 → Stage 11. On a database that already has the base tables but no `_prisma_migrations` rows (e.g. created by hand before Stage 11), mark the baseline as applied with `prisma migrate resolve --applied 20261204_baseline` before deploying the deltas; never apply the deltas to a database that does not already have the base tables.
 
 ```bash
 npm run db:seed
@@ -152,6 +155,9 @@ Base path: `/api`.
 - Core records: `GET|POST /branches`, `GET|PATCH /branches/:id`; same pattern for `/instructors`, `/students`, `/vehicles`, and `/courses`
 - RTO data (Stage 7): `GET /branches/:id/rto-profile` (Form 11 licence/premises completeness), `GET|POST /students/:id/licence-stages` (licence-stage history); lessons carry `lessonKind` and server-stamped `attendanceStatus`
 - RTO forms (Stages 8–9): `GET /branches/:id/form-14`, `GET /branches/:id/form-15` (JSON/HTML/CSV); `GET /students/:id/readiness` and `GET /branches/:id/readiness` (Form 5 test-readiness score + blockers); `POST /students/:id/form-5/sign-off` (instructor who taught the student), `POST /students/:id/form-5/issue` and `POST /students/:id/form-5/revoke` (OWNER/BRANCH_MANAGER only); `GET /students/:id/form-5` (certificate + readiness, HTML when signed off/issued). Form 5 issues only after syllabus hours and ≥85% attendance, with no disputed sessions. A Form 5 does not exempt the holder from the RTO driving test.
+- MFA + password reset (Stage 11): `POST /auth/mfa/setup`, `POST /auth/mfa/enable`, `POST /auth/mfa/disable` (password + current code), `POST /auth/mfa/verify` (TOTP code or one-time backup code); `POST /auth/password-reset/request` (always `{ ok: true }`; token returned only outside production) and `POST /auth/password-reset/confirm` (single-use, 60-minute token). OWNER accounts must enrol TOTP before they can hold a session in production; in dev/test an OWNER login without MFA still succeeds but flags `mfaSetupRequired: true`. Enrolment: login → `POST /auth/mfa/setup` (returns the secret + provisioning URI once) → scan into an authenticator app → `POST /auth/mfa/enable` with the current code (returns 10 one-time backup codes — store them safely, they are shown once).
+- DPDP (Stage 11): `POST /privacy/consent`, `GET /privacy/consent/:subjectType/:subjectId` (consent records per subject + purpose); `GET /privacy/export?studentId=` (OWNER/BRANCH_MANAGER, branch-scoped, full student record as JSON); `POST /privacy/erase` (OWNER only, `confirm: true` required — anonymises the student, deletes raw GPS points, Sarathi numbers, checklist and fee receipts; lessons/sessions/Form 5/payments and the audit log are retained as ID-keyed records). See `docs/DPDP_CONSENT_RETENTION.md`.
+- Audit export + verification (Stage 11): `GET /audit/export?format=json|csv` and `GET /audit/verify` (OWNER only). Audit rows are hash-chained (`prevHash`/`entryHash`, SHA-256 over the row fields + previous hash); verify recomputes the chain and reports the first broken link. Rows written before Stage 11 have no chain fields — backfill them once with `DATABASE_URL=... npx tsx prisma/backfill-audit-chain.ts` (refuses to run over a broken chain; investigate first).
 - Sarathi workflow + export pack (Stage 10): `GET /students/:id/sarathi` (workflow: deep links, applications, document checklist, fee receipts, reminders); `POST /students/:id/sarathi-applications` (consent: true mandatory, strict schema — no credential fields accepted), `PATCH /sarathi-applications/:id` (status); `POST /students/:id/sarathi-documents` (checklist upsert), `PATCH /sarathi-documents/:id` (verify); `GET|POST /students/:id/fee-receipts`; `GET /branches/:id/reminders` (30-day test eligibility, 180-day LL validity with 14-day warning, retest, missing docs/fees; `asOf` query for a reference date); `GET /branches/:id/rto-export-pack` and `GET /students/:id/rto-export-pack` (JSON/HTML print-to-PDF/multi-section CSV: Forms 14/15/5 + GPS evidence + Sarathi records + reminders + audit log). No scraping, no auto-booking, no credential storage.
 - Enrolments: `GET|POST /enrolments`
 - Lessons: `GET|POST /lessons`, `GET|PATCH /lessons/:id`
@@ -216,14 +222,17 @@ Pass criteria for the pilot gate:
 - Auth events, writes, session start/end, confirmations, disputes, and GPS exceptions are written to the audit log.
 - Do not put real student, instructor, vehicle, or location data into demo seeds, screenshots, or test fixtures.
 - Retention: raw GPS points are kept for `GPS_RETENTION_DAYS` (default 90). The API runs the deletion job in-process when `GPS_RETENTION_JOB_ENABLED=true` (every `GPS_RETENTION_JOB_INTERVAL_MS`, default daily), keeping session summaries/trust scores for dispute history and recording deletions in the audit log. Run the job on a single API instance only; disable it on additional instances. Confirm the retention period with the school before a real pilot. GPS freshness in the live view counts accepted points only, with `GPS_CLOCK_SKEW_MINUTES` tolerance for phone clock skew.
-- MFA for OWNER accounts is not implemented yet; treat it as a pre-production requirement alongside password-reset delivery (email/SMS) before opening owner access beyond the pilot team.
+- OWNER MFA (TOTP) is enforced in production: an OWNER without enrolled MFA gets `403 MFA_SETUP_REQUIRED` with a short-lived setup challenge instead of tokens. Backup codes are one-time, scrypt-hashed, and consumed on use. Password reset is token-based (single-use, 60 minutes, hash stored only); in production the token must be delivered out-of-band (email/SMS) — the API returns it in the response only outside production. Before opening owner access beyond the pilot team, wire the reset-token email/SMS delivery and confirm the OWNER enrolment flow on the real dashboard.
+- DPDP: consent is recorded per (subject, purpose) with the latest row as current state; export and erasure are OWNER-gated and audited. Erasure keeps operational/RTO evidence (lessons, sessions, Form 5 certificates, payments) and the audit log as ID-keyed records — see `docs/DPDP_CONSENT_RETENTION.md` for the full retention/erasure table.
+- Audit log is hash-chained (Stage 11). Verify it before handing an export to an RTO officer: `GET /api/audit/verify` must report `ok: true`. If it reports a broken link, stop and investigate — do not re-export or backfill over it.
 - Production secrets belong in the deployment secret store. Rotate `JWT_SECRET` and database credentials if they are exposed.
 
 ## Deployment checklist
 
 - Provision Postgres with PostGIS enabled.
-- Set production API env: `NODE_ENV=production`, strong `JWT_SECRET`, `DATABASE_URL`, `CORS_ORIGINS`, and `SEED_DEMO_USERS=false`.
-- Run `npm run db:generate`, `npm run db:migrate:deploy`, then `npm run db:seed` with pilot seed variables set.
+- Set production API env: `NODE_ENV=production`, strong `JWT_SECRET`, `DATABASE_URL`, `CORS_ORIGINS`, `MFA_ENCRYPTION_KEY` (32 random bytes, base64), and `SEED_DEMO_USERS=false`.
+- Run `npm run db:generate`, `npm run db:migrate:deploy`, then `npm run db:seed` with pilot seed variables set. After first deploy on a database with pre-Stage-11 audit rows, run the audit-chain backfill (see above).
+- Enrol OWNER MFA immediately after seeding the pilot owner (login → setup → enable), and store the backup codes in the school's password manager. Test the password-reset flow end to end (request → out-of-band delivery → confirm) before the pilot starts.
 - Confirm `GET /api/health` returns `status: ok` and `GET /api/ready` returns `status: ready`.
 - Point dashboard `NEXT_PUBLIC_API_BASE_URL` and mobile `EXPO_PUBLIC_API_URL` at the deployed API.
 - Put the API behind HTTPS. Production config rejects plain-HTTP requests and non-HTTPS CORS origins. Set `TRUST_PROXY=true` only when the proxy is trusted and forwards client IP and scheme correctly. Point dashboard/mobile API URLs at `https://` endpoints.
@@ -233,8 +242,8 @@ Pass criteria for the pilot gate:
 
 ## Known pilot blockers to verify on real infrastructure
 
-- In the Stage 6 workspace, `npm run db:validate`, `npm run db:generate`, and `prisma migrate diff` were attempted but blocked by `ECONNRESET` while Prisma tried to fetch engines. Run those commands in an environment with network access or cached Prisma engines, then generate/commit migrations before deployment.
-- Prisma migrations and repositories still need a live Postgres/PostGIS run in the target environment.
-- Real-device background GPS, OEM battery-kill behaviour, and battery drain still need pilot-phone testing.
+- Prisma engines: in this workspace `prisma validate/generate/migrate diff` were blocked by `ECONNRESET` while Prisma's Node downloader fetched engine binaries from `binaries.prisma.sh`. The workaround that worked: download the engines with `curl` into `~/.cache/prisma/<version>/<binaryTarget>/` and set `PRISMA_QUERY_ENGINE_BINARY`, `PRISMA_SCHEMA_ENGINE_BINARY`, and `PRISMA_QUERY_ENGINE_LIBRARY` before running Prisma commands. Prefer an environment with working Prisma downloads for deployment; keep the cached-engine workaround documented for this workspace only.
+- Real-device background GPS, OEM battery-kill behaviour, and battery drain still need pilot-phone testing (checklist: `docs/DEVICE_TEST_CHECKLIST.md`).
+- Rate limiting and the retention job are still in-process/single-instance; Redis-backed limiting + a single scheduled retention job are required before horizontal scaling. The audit hash chain can fork under concurrent writers on multiple instances — verify with `GET /api/audit/verify` after any multi-instance trial.
 - Live route maps/replay are not part of Stage 6.
 - Multi-instance rate limiting needs Redis-backed buckets before horizontal API scaling.

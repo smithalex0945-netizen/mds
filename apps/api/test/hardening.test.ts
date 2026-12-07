@@ -53,11 +53,23 @@ test("production env validation fails fast", () => {
       }),
     /SEED_DEMO_USERS/,
   );
+  // Stage 11: production requires the MFA encryption key as well.
+  assert.throws(
+    () =>
+      loadEnv({
+        NODE_ENV: "production",
+        JWT_SECRET: "x".repeat(40),
+        DATABASE_URL: "postgresql://localhost:5432/mds",
+        CORS_ORIGINS: "https://dashboard.example.com",
+      }),
+    /MFA_ENCRYPTION_KEY/,
+  );
   const ok = loadEnv({
     NODE_ENV: "production",
     JWT_SECRET: "x".repeat(40),
     DATABASE_URL: "postgresql://mds:mds@localhost:5432/mds",
     CORS_ORIGINS: "https://dashboard.example.com",
+    MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
   });
   assert.deepEqual(ok.corsOrigins, ["https://dashboard.example.com"]);
   // L5: non-production must never point at a remote database.
