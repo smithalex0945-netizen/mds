@@ -5,6 +5,7 @@ import {
   type BranchRecord,
   type CourseRecord,
   type EnrolmentRecord,
+  type FeeReceiptRecord,
   type Form5CertificateRecord,
   type Form5EvidenceSnapshot,
   type GpsPointRecord,
@@ -15,6 +16,8 @@ import {
   type Page,
   type RefreshTokenRecord,
   type Repositories,
+  type SarathiApplicationRecord,
+  type SarathiDocumentRecord,
   type StudentRecord,
   type UserRecord,
   type VehicleRecord,
@@ -50,6 +53,9 @@ interface PrismaLike {
   lessonSession: Delegate<Record<string, unknown>>;
   licenceStage: Delegate<Record<string, unknown>>;
   form5Certificate: Delegate<Record<string, unknown>>;
+  sarathiApplication: Delegate<Record<string, unknown>>;
+  sarathiDocument: Delegate<Record<string, unknown>>;
+  feeReceipt: Delegate<Record<string, unknown>>;
   gpsPoint: Delegate<Record<string, unknown>>;
   lessonSkill: Delegate<Record<string, unknown>>;
   sessionException: Delegate<Record<string, unknown>>;
@@ -286,6 +292,58 @@ function toLicenceStage(row: Record<string, unknown>): LicenceStageRecord {
     occurredAt: iso(row.occurredAt),
     notes: strOrNull(row.notes),
     referenceNo: strOrNull(row.referenceNo),
+  };
+}
+
+/** Stage 10 — Sarathi application (consent-based application number). */
+function toSarathiApplication(row: Record<string, unknown>): SarathiApplicationRecord {
+  return {
+    id: String(row.id),
+    studentId: String(row.studentId),
+    branchId: String(row.branchId),
+    kind: row.kind as SarathiApplicationRecord["kind"],
+    applicationNo: String(row.applicationNo),
+    consentGivenAt: iso(row.consentGivenAt),
+    consentGivenByUserId: String(row.consentGivenByUserId),
+    status: row.status as SarathiApplicationRecord["status"],
+    notes: strOrNull(row.notes),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+/** Stage 10 — Sarathi document checklist item. */
+function toSarathiDocument(row: Record<string, unknown>): SarathiDocumentRecord {
+  return {
+    id: String(row.id),
+    studentId: String(row.studentId),
+    branchId: String(row.branchId),
+    type: row.type as SarathiDocumentRecord["type"],
+    status: row.status as SarathiDocumentRecord["status"],
+    fileRef: strOrNull(row.fileRef),
+    notes: strOrNull(row.notes),
+    verifiedByUserId: strOrNull(row.verifiedByUserId),
+    verifiedAt: isoOrNull(row.verifiedAt),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+/** Stage 10 — fee receipt (metadata only). */
+function toFeeReceipt(row: Record<string, unknown>): FeeReceiptRecord {
+  return {
+    id: String(row.id),
+    studentId: String(row.studentId),
+    branchId: String(row.branchId),
+    receiptNo: String(row.receiptNo),
+    amountPaise: Number(row.amountPaise),
+    paidAt: iso(row.paidAt),
+    paymentFor: row.paymentFor as FeeReceiptRecord["paymentFor"],
+    paymentMethod: strOrNull(row.paymentMethod),
+    reference: strOrNull(row.reference),
+    recordedByUserId: String(row.recordedByUserId),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
   };
 }
 
@@ -907,6 +965,150 @@ export async function createPrismaRepositories(): Promise<Repositories> {
             },
           }),
         );
+      },
+    },
+    sarathiApplications: {
+      async listByStudent(studentId) {
+        const rows = await prisma.sarathiApplication.findMany({
+          where: { studentId },
+          orderBy: { createdAt: "desc" },
+        });
+        return rows.map(toSarathiApplication);
+      },
+      async listByBranch(branchId) {
+        const rows = await prisma.sarathiApplication.findMany({
+          where: { branchId },
+          orderBy: { createdAt: "desc" },
+        });
+        return rows.map(toSarathiApplication);
+      },
+      async getById(id) {
+        const row = await prisma.sarathiApplication.findUnique({ where: { id } });
+        return row ? toSarathiApplication(row) : null;
+      },
+      async getByApplicationNo(applicationNo) {
+        const row = await prisma.sarathiApplication.findUnique({ where: { applicationNo } });
+        return row ? toSarathiApplication(row) : null;
+      },
+      async create(input) {
+        try {
+          return toSarathiApplication(
+            await prisma.sarathiApplication.create({
+              data: {
+                studentId: input.studentId,
+                branchId: input.branchId,
+                kind: input.kind,
+                applicationNo: input.applicationNo,
+                consentGivenAt: new Date(),
+                consentGivenByUserId: input.consentGivenByUserId,
+                status: input.status ?? "DRAFT",
+                notes: input.notes ?? null,
+              },
+            }),
+          );
+        } catch (error) {
+          if (isUniqueViolation(error)) throw new ConflictError("Application number already recorded");
+          throw error;
+        }
+      },
+      async updateStatus(id, status) {
+        const row = await prisma.sarathiApplication.update({ where: { id }, data: { status } });
+        return row ? toSarathiApplication(row) : null;
+      },
+    },
+    sarathiDocuments: {
+      async listByStudent(studentId) {
+        const rows = await prisma.sarathiDocument.findMany({ where: { studentId }, orderBy: { type: "asc" } });
+        return rows.map(toSarathiDocument);
+      },
+      async listByBranch(branchId) {
+        const rows = await prisma.sarathiDocument.findMany({ where: { branchId }, orderBy: { createdAt: "desc" } });
+        return rows.map(toSarathiDocument);
+      },
+      async getById(id) {
+        const row = await prisma.sarathiDocument.findUnique({ where: { id } });
+        return row ? toSarathiDocument(row) : null;
+      },
+      async upsert(input) {
+        const existing = await prisma.sarathiDocument.findUnique({
+          where: { studentId_type: { studentId: input.studentId, type: input.type } },
+        });
+        const verifiedAt = input.status === "VERIFIED" ? new Date() : null;
+        if (existing) {
+          return toSarathiDocument(
+            await prisma.sarathiDocument.update({
+              where: { id: String(existing.id) },
+              data: {
+                status: input.status,
+                ...(input.fileRef !== undefined ? { fileRef: input.fileRef } : {}),
+                ...(input.notes !== undefined ? { notes: input.notes } : {}),
+                verifiedAt,
+                ...(input.status === "VERIFIED" ? {} : { verifiedByUserId: null }),
+              },
+            }),
+          );
+        }
+        return toSarathiDocument(
+          await prisma.sarathiDocument.create({
+            data: {
+              studentId: input.studentId,
+              branchId: input.branchId,
+              type: input.type,
+              status: input.status,
+              fileRef: input.fileRef ?? null,
+              notes: input.notes ?? null,
+              verifiedAt,
+            },
+          }),
+        );
+      },
+      async updateStatus(id, input) {
+        const row = await prisma.sarathiDocument.update({
+          where: { id },
+          data: {
+            status: input.status,
+            ...(input.status === "VERIFIED"
+              ? { verifiedByUserId: input.verifiedByUserId ?? null, verifiedAt: new Date() }
+              : { verifiedByUserId: null, verifiedAt: null }),
+          },
+        });
+        return row ? toSarathiDocument(row) : null;
+      },
+    },
+    feeReceipts: {
+      async listByStudent(studentId) {
+        const rows = await prisma.feeReceipt.findMany({ where: { studentId }, orderBy: { paidAt: "desc" } });
+        return rows.map(toFeeReceipt);
+      },
+      async listByBranch(branchId) {
+        const rows = await prisma.feeReceipt.findMany({ where: { branchId }, orderBy: { paidAt: "desc" } });
+        return rows.map(toFeeReceipt);
+      },
+      async getByReceiptNo(receiptNo) {
+        const row = await prisma.feeReceipt.findUnique({ where: { receiptNo } });
+        return row ? toFeeReceipt(row) : null;
+      },
+      async create(input) {
+        try {
+          return toFeeReceipt(
+            await prisma.feeReceipt.create({
+              data: {
+                studentId: input.studentId,
+                branchId: input.branchId,
+                receiptNo: input.receiptNo,
+                amountPaise: input.amountPaise,
+                paidAt: new Date(input.paidAt),
+                paymentFor: input.paymentFor,
+                paymentMethod: input.paymentMethod ?? null,
+                reference: input.reference ?? null,
+                recordedByUserId: input.recordedByUserId,
+              },
+            }),
+          );
+        } catch (error) {
+          if (isUniqueViolation(error)) throw new ConflictError("Receipt number already recorded");
+          throw error;
+        }
       },
     },
     lessonSessions: {

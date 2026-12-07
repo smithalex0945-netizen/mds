@@ -6,6 +6,7 @@ import {
   type BranchRecord,
   type CourseRecord,
   type EnrolmentRecord,
+  type FeeReceiptRecord,
   type Form5CertificateRecord,
   type GpsPointRecord,
   type InstructorRecord,
@@ -16,6 +17,8 @@ import {
   type Page,
   type RefreshTokenRecord,
   type Repositories,
+  type SarathiApplicationRecord,
+  type SarathiDocumentRecord,
   type StudentRecord,
   type UserRecord,
   type VehicleRecord,
@@ -50,6 +53,9 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
   const lessonSessions: LessonSessionRecord[] = [];
   const licenceStages: LicenceStageRecord[] = [];
   const form5Certificates: Form5CertificateRecord[] = [];
+  const sarathiApplications: SarathiApplicationRecord[] = [];
+  const sarathiDocuments: SarathiDocumentRecord[] = [];
+  const feeReceipts: FeeReceiptRecord[] = [];
   const gpsPoints: GpsPointRecord[] = [];
   const auditLogs: AuditLogRecord[] = [];
 
@@ -696,6 +702,147 @@ export async function createMemoryRepositories(options: { seedDemo?: boolean } =
         cert.revokeReason = input.reason;
         cert.updatedAt = now();
         return cert;
+      },
+    },
+    sarathiApplications: {
+      async listByStudent(studentId) {
+        return sarathiApplications
+          .filter((a) => a.studentId === studentId)
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      },
+      async listByBranch(branchId) {
+        return sarathiApplications
+          .filter((a) => a.branchId === branchId)
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      },
+      async getById(id) {
+        return sarathiApplications.find((a) => a.id === id) ?? null;
+      },
+      async getByApplicationNo(applicationNo) {
+        return sarathiApplications.find((a) => a.applicationNo === applicationNo) ?? null;
+      },
+      async create(input) {
+        if (sarathiApplications.some((a) => a.applicationNo === input.applicationNo)) {
+          throw new ConflictError("Application number already recorded");
+        }
+        const app: SarathiApplicationRecord = {
+          id: randomUUID(),
+          studentId: input.studentId,
+          branchId: input.branchId,
+          kind: input.kind,
+          applicationNo: input.applicationNo,
+          consentGivenAt: now(),
+          consentGivenByUserId: input.consentGivenByUserId,
+          status: input.status ?? "DRAFT",
+          notes: input.notes ?? null,
+          createdAt: now(),
+          updatedAt: now(),
+        };
+        sarathiApplications.push(app);
+        return app;
+      },
+      async updateStatus(id, status) {
+        const app = sarathiApplications.find((a) => a.id === id);
+        if (!app) return null;
+        app.status = status;
+        app.updatedAt = now();
+        return app;
+      },
+    },
+    sarathiDocuments: {
+      async listByStudent(studentId) {
+        return sarathiDocuments
+          .filter((d) => d.studentId === studentId)
+          .sort((a, b) => a.type.localeCompare(b.type));
+      },
+      async listByBranch(branchId) {
+        return sarathiDocuments
+          .filter((d) => d.branchId === branchId)
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      },
+      async getById(id) {
+        return sarathiDocuments.find((d) => d.id === id) ?? null;
+      },
+      async upsert(input) {
+        const existing = sarathiDocuments.find((d) => d.studentId === input.studentId && d.type === input.type);
+        if (existing) {
+          existing.status = input.status;
+          if (input.fileRef !== undefined) existing.fileRef = input.fileRef;
+          if (input.notes !== undefined) existing.notes = input.notes;
+          if (input.status === "VERIFIED") {
+            existing.verifiedAt = now();
+          } else if (existing.status !== "VERIFIED") {
+            existing.verifiedAt = null;
+            existing.verifiedByUserId = null;
+          }
+          existing.updatedAt = now();
+          return existing;
+        }
+        const doc: SarathiDocumentRecord = {
+          id: randomUUID(),
+          studentId: input.studentId,
+          branchId: input.branchId,
+          type: input.type,
+          status: input.status,
+          fileRef: input.fileRef ?? null,
+          notes: input.notes ?? null,
+          verifiedByUserId: null,
+          verifiedAt: input.status === "VERIFIED" ? now() : null,
+          createdAt: now(),
+          updatedAt: now(),
+        };
+        sarathiDocuments.push(doc);
+        return doc;
+      },
+      async updateStatus(id, input) {
+        const doc = sarathiDocuments.find((d) => d.id === id);
+        if (!doc) return null;
+        doc.status = input.status;
+        if (input.status === "VERIFIED") {
+          doc.verifiedByUserId = input.verifiedByUserId ?? doc.verifiedByUserId;
+          doc.verifiedAt = now();
+        } else {
+          doc.verifiedByUserId = null;
+          doc.verifiedAt = null;
+        }
+        doc.updatedAt = now();
+        return doc;
+      },
+    },
+    feeReceipts: {
+      async listByStudent(studentId) {
+        return feeReceipts
+          .filter((r) => r.studentId === studentId)
+          .sort((a, b) => Date.parse(b.paidAt) - Date.parse(a.paidAt));
+      },
+      async listByBranch(branchId) {
+        return feeReceipts
+          .filter((r) => r.branchId === branchId)
+          .sort((a, b) => Date.parse(b.paidAt) - Date.parse(a.paidAt));
+      },
+      async getByReceiptNo(receiptNo) {
+        return feeReceipts.find((r) => r.receiptNo === receiptNo) ?? null;
+      },
+      async create(input) {
+        if (feeReceipts.some((r) => r.receiptNo === input.receiptNo)) {
+          throw new ConflictError("Receipt number already recorded");
+        }
+        const receipt: FeeReceiptRecord = {
+          id: randomUUID(),
+          studentId: input.studentId,
+          branchId: input.branchId,
+          receiptNo: input.receiptNo,
+          amountPaise: input.amountPaise,
+          paidAt: input.paidAt,
+          paymentFor: input.paymentFor,
+          paymentMethod: input.paymentMethod ?? null,
+          reference: input.reference ?? null,
+          recordedByUserId: input.recordedByUserId,
+          createdAt: now(),
+          updatedAt: now(),
+        };
+        feeReceipts.push(receipt);
+        return receipt;
       },
     },
   };

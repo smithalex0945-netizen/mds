@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, errorMessage, type Form14Document, type Form15Document, type Form5Readiness } from "@/lib/api";
+import { api, errorMessage, type Form14Document, type Form15Document, type Form5Readiness, type SarathiReminder } from "@/lib/api";
 import { canAdmin, useAuth, useBranch } from "@/lib/auth";
 import { Badge, Card, Empty, ErrorBox, Loading, PageHeader } from "@/components/ui";
 
@@ -12,6 +12,8 @@ import { Badge, Card, Empty, ErrorBox, Loading, PageHeader } from "@/components/
  * records. Missing values are shown as "Not recorded".
  * Stage 9 — Form 5 readiness: score, syllabus/attendance gates, instructor
  * sign-off and admin issuance, all enforced by the API.
+ * Stage 10 — Sarathi reminders (30-day test eligibility, LL expiry,
+ * retest, missing documents/fees) and the RTO export pack download.
  */
 export default function RtoFormsPage() {
   const { branches, selectedBranchId } = useBranch();
@@ -20,20 +22,23 @@ export default function RtoFormsPage() {
   const [form14, setForm14] = useState<Form14Document | null>(null);
   const [form15, setForm15] = useState<Form15Document | null>(null);
   const [readiness, setReadiness] = useState<Form5Readiness[]>([]);
+  const [reminders, setReminders] = useState<SarathiReminder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
 
   const load = useCallback(async () => {
     if (!selectedBranchId) return;
-    const [f14, f15, ready] = await Promise.all([
+    const [f14, f15, ready, rems] = await Promise.all([
       api.form14(selectedBranchId),
       api.form15(selectedBranchId, { date }),
       api.branchReadiness(selectedBranchId),
+      api.branchReminders(selectedBranchId),
     ]);
     setForm14(f14.data);
     setForm15(f15.data);
     setReadiness(ready.data);
+    setReminders(rems.data);
   }, [selectedBranchId, date]);
 
   const runForm5Action = useCallback(
@@ -179,6 +184,81 @@ export default function RtoFormsPage() {
               </div>
             )}
           </Card>
+
+          <Card title="Sarathi reminders — test eligibility, LL expiry, retest, missing documents & fees">
+            {reminders.length === 0 ? (
+              <Empty label="No Sarathi reminders for this branch." />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
+                      <th className="py-2 pr-3">Student</th>
+                      <th className="py-2 pr-3">Reminder</th>
+                      <th className="py-2 pr-3">Due</th>
+                      <th className="py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reminders.map((r) => (
+                      <tr key={r.key} className="border-t border-line align-top">
+                        <td className="py-3 pr-3 font-semibold text-ink">{r.studentName}</td>
+                        <td className="py-3 pr-3">
+                          {r.title}
+                          <div className="mt-1 text-xs text-muted">{r.detail}</div>
+                        </td>
+                        <td className="py-3 pr-3 font-mono text-[13px]">{r.dueDate ?? "—"}</td>
+                        <td className="py-3">
+                          <Badge tone={r.status === "OVERDUE" ? "red" : r.status === "DUE" ? "amber" : "green"}>
+                            {r.status}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="mt-3 text-xs text-muted">
+              Rules: driving-test eligibility 30 days after the learner licence is issued; learner licences are valid
+              180 days; the app warns 14 days before expiry. Sarathi links and application numbers live on the
+              per-student Sarathi workflow (API); nothing is scraped or auto-booked.
+            </p>
+          </Card>
+
+          {selectedBranchId ? (
+            <Card title="RTO export pack — Forms 14/15/5 + GPS evidence + audit log">
+            <p className="text-sm text-muted">
+              One pack for the RTO paper pilot: the Form 14 register, Form 15 log, issued Form 5 certificates, GPS
+              evidence per session, Sarathi records, reminders and the audit log. HTML prints to PDF from the browser;
+              CSV is multi-section (one section per form).
+            </p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <a
+                href={api.exportPackUrl(selectedBranchId, "html")}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 py-2.5 text-sm font-bold text-white transition hover:bg-accentDark"
+              >
+                Open pack (print / PDF)
+              </a>
+              <a
+                href={api.exportPackUrl(selectedBranchId, "csv")}
+                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-bold text-ink"
+              >
+                Download pack (CSV)
+              </a>
+              <a
+                href={api.exportPackUrl(selectedBranchId, "json")}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-bold text-ink"
+              >
+                View pack (JSON)
+              </a>
+            </div>
+          </Card>
+          ) : null}
 
           <Card title="Form 5 — Test readiness & completion certificate">
             {actionError ? <ErrorBox message={actionError} /> : null}
