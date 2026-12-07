@@ -11,6 +11,7 @@ import { registerCoreRoutes } from "./routes/core";
 import { registerHealthRoutes } from "./routes/health";
 import { registerLessonRoutes } from "./routes/lessons";
 import { registerLessonSessionRoutes } from "./routes/lesson-sessions";
+import { registerRtoFormRoutes } from "./routes/rto-forms";
 import { runGpsRetentionOnce } from "./services/retention";
 
 const ERROR_CODES: Record<number, string> = {
@@ -130,6 +131,7 @@ export async function buildApp(env: Env = loadEnv(), repos?: Repositories): Prom
       registerCoreRoutes(api, repositories);
       registerLessonRoutes(api, repositories);
       registerLessonSessionRoutes(api, repositories, env);
+      registerRtoFormRoutes(api, repositories);
     },
     { prefix: "/api" },
   );

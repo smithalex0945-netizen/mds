@@ -108,6 +108,65 @@ export interface BranchRtoProfile {
   complete: boolean;
 }
 
+/** Stage 8 — Form 14 student register (CMVR Rule 27). Null = not recorded. */
+export interface Form14Entry {
+  studentId: string;
+  studentName: string;
+  phone: string | null;
+  address: string | null;
+  learnerLicenceNo: string | null;
+  learnerLicenceIssuedAt: string | null;
+  learnerLicenceExpiry: string | null;
+  drivingLicenceNo: string | null;
+  courseName: string | null;
+  enrolledAt: string | null;
+  prescribedTheoryHours: number | null;
+  prescribedPracticalHours: number | null;
+  completedTheoryHours: number;
+  completedPracticalHours: number;
+  completedSimulatorHours: number;
+  completedLessons: number;
+  presentCount: number;
+  totalGpsKm: number;
+  missingFields: string[];
+  syllabusComplete: boolean;
+}
+
+export interface Form14Document {
+  form: "FORM_14";
+  generatedAt: string;
+  branch: Branch;
+  entries: Form14Entry[];
+}
+
+/** Stage 8 — Form 15 daily driving log (CMVR Rule 27). */
+export interface Form15Entry {
+  date: string;
+  lessonId: string;
+  studentName: string;
+  instructorName: string;
+  vehicleRegistrationNo: string;
+  lessonKind: string | null;
+  attendanceStatus: string | null;
+  actualStart: string | null;
+  actualEnd: string | null;
+  durationMinutes: number | null;
+  gpsDistanceKm: number | null;
+  odometerDistanceKm: number | null;
+  studentCheckedIn: boolean | null;
+  trustScore: number | null;
+  status: string;
+}
+
+export interface Form15Document {
+  form: "FORM_15";
+  generatedAt: string;
+  branch: Branch;
+  from: string | null;
+  to: string | null;
+  entries: Form15Entry[];
+}
+
 export interface Enrolment {
   id: string;
   studentId: string;
@@ -329,6 +388,10 @@ export const api = {
     apiFetch<{ data: Branch }>(`/branches/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   branchRtoProfile: (id: string) =>
     apiFetch<{ data: BranchRtoProfile }>(`/branches/${id}/rto-profile`),
+  form14: (branchId: string) =>
+    apiFetch<{ data: Form14Document }>(`/branches/${branchId}/form-14`),
+  form15: (branchId: string, params: { date?: string; from?: string; to?: string } = {}) =>
+    apiFetch<{ data: Form15Document }>(listPath(`/branches/${branchId}/form-15`, params)),
 
   instructors: (params: { branchId?: string; search?: string } = {}) =>
     apiFetch<PageResult<Instructor>>(listPath("/instructors", { pageSize: 100, ...params })),
